@@ -1,0 +1,109 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { errorMessage, studyApi, subscribeStudyChanges } from "./api";
+import type { Interaction, SessionSummary, StudyBlock, StudySession } from "./types";
+
+type Draft = Interaction & { sessionId: string; error?: string };
+// Keep failed drafts and write ordering across workspace changes/remounts.
+const drafts = new Map<string, Draft>();
+let writes: Promise<unknown> = Promise.resolve();
+const draftListeners = new Set<() => void>();
+const notifyDrafts = () => { for (const listener of draftListeners) listener(); };
+const subscribeDrafts = (listener: () => void) => { draftListeners.add(listener); return () => { draftListeners.delete(listener); }; };
+const draftError = () => [...drafts.values()].find(d => d.error)?.error || "";
+const keyFor = (sid: string, rid: string, bid: string) => JSON.stringify([sid, rid, bid]);
+const sameDefinition = (a: StudyBlock, b: StudyBlock) => JSON.stringify(a) === JSON.stringify(b);
+
+export function useStudySessions() {
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [session, setSession] = useState<StudySession>();
+  const [interactions, setInteractions] = useState<Interaction[]>([]);
+  const [selected, setSelected] = useState(() => localStorage.getItem("study-selected-session") || "");
+  const [loading, setLoading] = useState(true);
+  const [subscribed, setSubscribed] = useState(false);
+  const [error, setError] = useState("");
+  const interactionError = useSyncExternalStore(subscribeDrafts, draftError, () => "");
+  const selectedRef = useRef(selected);
+  const generation = useRef(0);
+  const listGeneration = useRef(0);
+  const active = useRef(false);
+
+  const select = useCallback((sid: string) => {
+    if (selectedRef.current === sid) return;
+    selectedRef.current = sid;
+    generation.current++;
+    setSelected(sid); setSession(undefined); setInteractions([]);
+    localStorage.setItem("study-selected-session", sid);
+  }, []);
+  const load = useCallback(async (sid: string) => {
+    const version = ++generation.current;
+    setLoading(true);
+    try {
+      const next = await studyApi.workspace(sid);
+      if (!active.current || version !== generation.current || selectedRef.current !== sid) return;
+      const merged = [...next.interactions];
+      for (const [key, draft] of drafts) {
+        if (draft.sessionId !== sid) continue;
+        const block = next.session.responses.find(r => r.id === draft.responseId)?.blocks.find(b => b.id === draft.blockId);
+        if (!block || !sameDefinition(block, draft.definition)) { drafts.delete(key); notifyDrafts(); continue; }
+        const index = merged.findIndex(i => i.responseId === draft.responseId && i.blockId === draft.blockId);
+        if (index < 0) merged.push(draft); else merged[index] = draft;
+      }
+      setSession(next.session); setInteractions(merged);
+    } catch (e) { if (active.current && version === generation.current) setError(errorMessage(e)); }
+    finally { if (active.current && version === generation.current) setLoading(false); }
+  }, []);
+  const refreshList = useCallback(async () => {
+    const version = ++listGeneration.current;
+    try {
+      const next = await studyApi.list();
+      if (!active.current || version !== listGeneration.current) return;
+      setSessions(next);
+      if (!next.some(s => s.id === selectedRef.current)) {
+        select(next[0]?.id || "");
+        if (!next.length) setLoading(false);
+      }
+    } catch (e) { if (active.current && version === listGeneration.current) { setError(errorMessage(e)); setLoading(false); } }
+  }, [select]);
+  useEffect(() => {
+    active.current = true;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    subscribeStudyChanges(event => {
+      if (cancelled) return;
+      void refreshList();
+      if (event.sessionId === selectedRef.current) void load(event.sessionId);
+    }).then(stop => {
+      if (cancelled) { stop(); return; }
+      unlisten = stop;
+      setSubscribed(true);
+      void refreshList();
+    }).catch(e => { if (!cancelled) { setError(errorMessage(e)); setLoading(false); } });
+    return () => { cancelled = true; active.current = false; generation.current++; listGeneration.current++; unlisten?.(); };
+  }, [load, refreshList]);
+  useEffect(() => { if (subscribed && selected) void load(selected); }, [subscribed, selected, load]);
+
+  const saveDraft = useCallback((draft: Draft) => {
+    const key = keyFor(draft.sessionId, draft.responseId, draft.blockId);
+    writes = writes.catch(() => {}).then(() => studyApi.setInteraction(draft.sessionId, draft.responseId, draft.definition, draft.value)).then(() => {
+      if (drafts.get(key) === draft) { drafts.delete(key); notifyDrafts(); }
+    }).catch(e => {
+      if (drafts.get(key) === draft) { draft.error = `Interaction not saved: ${errorMessage(e)}`; notifyDrafts(); }
+    });
+  }, []);
+  const setInteraction = useCallback((responseId: string, block: StudyBlock, value: number | boolean) => {
+    const sid = selectedRef.current;
+    const draft: Draft = { sessionId: sid, responseId, blockId: block.id, definition: block, value };
+    drafts.set(keyFor(sid, responseId, block.id), draft);
+    notifyDrafts();
+    setInteractions(previous => [...previous.filter(i => i.responseId !== responseId || i.blockId !== block.id), draft]);
+    saveDraft(draft);
+  }, [saveDraft]);
+  const retry = useCallback(() => {
+    setError("");
+    for (const draft of drafts.values()) { draft.error = undefined; saveDraft(draft); }
+    notifyDrafts();
+    void refreshList();
+    if (selectedRef.current) void load(selectedRef.current);
+  }, [load, refreshList, saveDraft]);
+  return { sessions, session, interactions, selected, select, loading, error: error || interactionError, setError, setInteraction, retry, refreshList };
+}

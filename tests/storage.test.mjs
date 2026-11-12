@@ -1,0 +1,45 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import ts from 'typescript';
+const source = await readFile(new URL('../src/db.ts', import.meta.url), 'utf8');
+async function storage(mock) {
+  globalThis.__storageMock = mock;
+  const js = ts.transpileModule(source.replace('import Database from "@tauri-apps/plugin-sql";', 'const Database = globalThis.__storageMock;'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  return import('data:text/javascript;base64,' + Buffer.from(js + `\n// ${Math.random()}`).toString('base64'));
+}
+test('failed connection can be retried', async () => {
+  let attempts = 0;
+  const store = await storage({ load: async () => { if (++attempts === 1) throw Error('offline'); return { execute: async () => ({}) }; } });
+  await assert.rejects(store.db(), /offline/);
+  await store.db();
+  assert.equal(attempts, 2);
+});
+test('writes stay ordered and failed drafts survive reads and subsequent saves', async () => {
+  const saved = new Map(); let fail = false; let active = 0; let maximum = 0;
+  const store = await storage({ load: async () => ({
+    execute: async (sql, params) => {
+      if (!sql.startsWith('INSERT INTO kv')) return {};
+      maximum = Math.max(maximum, ++active);
+      await new Promise(resolve => setTimeout(resolve, params[1] === 'old' ? 20 : 1));
+      active--;
+      if (fail) throw Error('disk full');
+      saved.set(params[0], params[1]); return {};
+    },
+    select: async (_, [key]) => saved.has(key) ? [{ value: saved.get(key) }] : [],
+  }) });
+  await Promise.all([store.setKv('board', 'old'), store.setKv('board', 'new')]);
+  assert.equal(maximum, 1);
+  assert.equal(await store.getKv('board'), 'new');
+  fail = true;
+  await assert.rejects(store.setKv('notes', 'unsaved draft'), /disk full/);
+  await assert.rejects(store.getKv('notes'), /disk full/);
+  fail = false;
+  assert.equal(await store.getKv('notes'), 'unsaved draft');
+  await store.setKv('notes', 'recovered');
+  assert.equal(saved.get('notes'), 'recovered');
+});
+test('local date uses calendar components rather than locale formatting', async () => {
+  const store = await storage({});
+  assert.equal(store.localDate(new Date(2026, 0, 2, 23)), '2026-01-02');
+});

@@ -1,0 +1,54 @@
+import { useEffect, useId, useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+export function Diagram({ source }: { source: string }) {
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const [svg, setSvg] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    setSvg("");
+    setError("");
+    import("mermaid").then(async ({ default: mermaid }) => {
+      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral", suppressErrorRendering: true });
+      const result = await mermaid.render(`diagram-${id}`, source);
+      if (!cancelled) setSvg(result.svg);
+    }).catch(() => { if (!cancelled) setError("Couldn't render this diagram. Check the Mermaid syntax in Write mode."); });
+    return () => { cancelled = true; };
+  }, [source, id]);
+  return error ? <p role="alert">{error}</p> : svg ? <div className="nerd-diagram" dangerouslySetInnerHTML={{ __html: svg }} /> : <p role="status">Drawing diagram…</p>;
+}
+
+// Transform text nodes only: code blocks and existing links keep their contents.
+function wikiLinks() {
+  type Node = { type: string; value?: string; url?: string; children?: Node[] };
+  return (tree: Node) => {
+    function visit(node: Node) {
+      if (!node.children || node.type === "link" || node.type === "code" || node.type === "inlineCode") return;
+      node.children = node.children.flatMap(child => {
+        if (child.type !== "text" || !child.value) { visit(child); return [child]; }
+        const parts: Node[] = [];
+        let last = 0;
+        for (const match of child.value.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
+          parts.push({ type: "text", value: child.value.slice(last, match.index) });
+          const [title, alias] = match[1].split("|");
+          parts.push({ type: "link", url: `#note=${encodeURIComponent(title.trim())}`, children: [{ type: "text", value: alias || title }] });
+          last = match.index! + match[0].length;
+        }
+        parts.push({ type: "text", value: child.value.slice(last) });
+        return parts;
+      });
+    }
+    visit(tree);
+  };
+}
+
+export function NotePreview({ body, openNote }: { body: string; openNote: (title: string) => void }) {
+  return <div className="nerd-prose"><Markdown remarkPlugins={[remarkGfm, wikiLinks]} components={{
+    a: ({ href, children }) => href?.startsWith("#note=") ? <button className="nerd-wikilink" onClick={() => openNote(decodeURIComponent(href.slice(6)))}>{children}</button> : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+    img: ({ alt }) => <span>[Image blocked for privacy: {alt || "external image"}]</span>,
+    pre: ({ children, node }) => node?.children.some(child => child.type === "element" && child.tagName === "code" && Array.isArray(child.properties.className) && child.properties.className.includes("language-mermaid")) ? <div>{children}</div> : <pre>{children}</pre>,
+    code: ({ className, children }) => className === "language-mermaid" ? <Diagram source={String(children).trim()} /> : <code className={className}>{children}</code>,
+  }}>{body || "*This page is waiting for an idea.*"}</Markdown></div>;
+}

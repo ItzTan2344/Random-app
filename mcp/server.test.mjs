@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+test('stdio MCP initializes, advertises typed tools, forwards operations and handles errors', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'prototype-mcp-'));
+  const path = join(dir, 'connection.json');
+  const received = [];
+  const server = createServer(async (req, res) => {
+    assert.equal(req.headers.authorization, 'Bearer testing');
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    const envelope = JSON.parse(Buffer.concat(chunks)); if (envelope.operation !== 'study_ping') received.push(envelope); assert.equal(typeof envelope.clientId, 'string');
+    res.setHeader('content-type', 'application/json');
+    if (envelope.operation === 'study_get_session') {
+      res.statusCode = 400; res.end(JSON.stringify({ code: 'not_found', message: 'Session not found' }));
+    } else if (envelope.operation === 'study_update_response') {
+      res.statusCode = 400; res.end(JSON.stringify({ code: 'conflict', message: 'Read the session again', currentRevision: 3 }));
+    } else res.end(JSON.stringify(envelope.operation === 'study_list_sessions' ? [] : { id: 's1', revision: 0 }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  await writeFile(path, JSON.stringify({ apiVersion: 1, url: `http://127.0.0.1:${server.address().port}/v1`, token: 'testing' }));
+  const client = new Client({ name: 'test', version: '1.0.0' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL('server.mjs', import.meta.url)), '--connection', path], stderr: 'pipe' });
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    assert.equal(tools.length, 8);
+    assert.equal(tools.find(t => t.name === 'study_append_response').inputSchema.properties.response.properties.blocks.items.oneOf.length, 6);
+    const list = await client.callTool({ name: 'study_list_sessions', arguments: {} });
+    assert.deepEqual(JSON.parse(list.content[0].text), []);
+    for (const name of ['study_create_session','study_append_response','study_update_response','study_undo','study_list_notes','study_get_note']) {
+      const args = { title: 'Topic', requestId: 'r1', sessionId: 's1', noteId: 'n1', expectedRevision: 0, response: { id: 'r1', title: 'Hello', blocks: [] } };
+      const result = await client.callTool({ name, arguments: args });
+      assert.equal(result.isError === true, name === 'study_update_response');
+    }
+    const missing = await client.callTool({ name: 'study_get_session', arguments: { sessionId: 'absent' } });
+    assert.equal(missing.isError, true);
+    assert.equal(JSON.parse(missing.content[0].text).code, 'not_found');
+    assert.equal(received[0].apiVersion, 1);
+    assert.equal(received[0].operation, 'study_list_sessions');
+    await writeFile(path, '{}');
+    const offline = await client.callTool({ name: 'study_list_sessions', arguments: {} });
+    assert.equal(offline.isError, true);
+    assert.match(offline.content[0].text, /Enable|connection/i);
+    await writeFile(path, JSON.stringify({ apiVersion: 1, url: 'https://external.example/v1', token: 'secret' }));
+    const invalid = await client.callTool({ name: 'study_list_sessions', arguments: {} });
+    assert.equal(invalid.isError, true);
+    assert.match(invalid.content[0].text, /loopback|127.0.0.1/i);
+  } finally {
+    await client.close();
+    await new Promise(resolve => server.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test, vi } from "vitest";
+import { cleanup, render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { StudyBlockView } from "./StudyBlock";
+import { artifactDocument } from "./artifact";
+vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => "http://study-artifact.localhost/example" }));
+
+afterEach(cleanup);
+test("quiz gives feedback and persists the selected answer", () => {
+  const values: unknown[] = [];
+  const block = { id: "q", type: "quiz" as const, question: "2 + 2?", choices: ["3", "4"], answer: 1, explanation: "Two pairs make four." };
+  const { rerender } = render(<StudyBlockView block={block} onStateChange={v => values.push(v)} />);
+  fireEvent.click(screen.getByRole("radio", { name: "4" }));
+  expect(values).toEqual([1]);
+  rerender(<StudyBlockView block={block} state={1} onStateChange={v => values.push(v)} />);
+  expect(screen.getByRole("status").textContent).toContain("Correct");
+  expect(screen.getByText("Two pairs make four.")).toBeTruthy();
+});
+test("slider uses declared bounds and forwards a number", () => {
+  const values: unknown[] = [];
+  render(<StudyBlockView block={{ id: "s", type: "slider", label: "Speed", min: 1, max: 10, step: 1, value: 3 }} onStateChange={v => values.push(v)} />);
+  const slider = screen.getByRole("slider", { name: "Speed" });
+  expect(slider.getAttribute("min")).toBe("1");
+  expect(slider.getAttribute("max")).toBe("10");
+  fireEvent.change(slider, { target: { value: "8" } });
+  expect(values).toEqual([8]);
+});
+test("reveal is optional and exposes an accessible button", () => {
+  render(<StudyBlockView block={{ id: "r", type: "reveal", label: "Why?", body: "Because." }} state={true} onStateChange={() => {}} />);
+  expect(screen.getByRole("button", { name: /Why/ }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("Because.")).toBeTruthy();
+});
+test("optional detail can be opened from the keyboard", async () => {
+  const user = userEvent.setup();
+  const values: unknown[] = [];
+  render(<StudyBlockView block={{ id: "r", type: "reveal", label: "More detail", body: "A detail." }} onStateChange={value => values.push(value)} />);
+  await user.tab();
+  await user.keyboard("{Enter}");
+  expect(values).toEqual([true]);
+});
+test("HTML gets scripts-only sandbox and a restrictive CSP before agent markup", async () => {
+  const html = '<script>window.example = 1</script><p>Demo</p>';
+  const source = artifactDocument(html);
+  expect(source.indexOf("Content-Security-Policy")).toBeLessThan(source.indexOf("window.example"));
+  expect(source).toContain("connect-src 'none'");
+  render(<StudyBlockView block={{ id: "h", type: "html", title: "Demo", html }} onStateChange={() => {}} />);
+  const frame = await screen.findByTitle("Demo");
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(frame.getAttribute("src")).toMatch(/^http:\/\/study-artifact.localhost\//);
+});

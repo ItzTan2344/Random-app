@@ -1,0 +1,234 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { db, today, localDate, type Task } from "./db";
+import { card, check, field, ghost } from "./ui";
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const iso = localDate;
+
+// 6x7 grid of dates covering the month, Monday first.
+function monthGrid(year: number, month: number) {
+  const first = new Date(year, month, 1);
+  const start = new Date(year, month, 1 - ((first.getDay() + 6) % 7));
+  return Array.from(
+    { length: 42 },
+    (_, i) =>
+      new Date(start.getFullYear(), start.getMonth(), start.getDate() + i),
+  );
+}
+
+export function Calendar() {
+  const now = today();
+  const [cursor, setCursor] = useState(
+    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  );
+  const [selected, setSelected] = useState(now);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<Task["kind"]>("study");
+  const [error, setError] = useState("");
+
+  async function reload() {
+    setTasks(
+      await (
+        await db()
+      ).select<Task[]>(
+        "SELECT * FROM tasks WHERE due IS NOT NULL ORDER BY done, id",
+      ),
+    );
+  }
+
+  async function run(sql: string, params: unknown[]) {
+    try {
+      await (await db()).execute(sql, params);
+      setError("");
+    } catch (e) {
+      setError(`Could not save: ${e}`);
+      return false;
+    }
+    try {
+      await reload();
+    } catch (e) {
+      setError(`Saved, but could not refresh. Reopen this view: ${e}`);
+    }
+    return true;
+  }
+
+  useEffect(() => {
+    reload().catch((e) =>
+      setError(`Database unavailable (run inside the desktop app): ${e}`),
+    );
+  }, []);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const t = title.trim();
+    if (!t) return;
+    const saved = await run("INSERT INTO tasks (title, kind, due) VALUES ($1, $2, $3)", [
+      t,
+      kind,
+      selected,
+    ]);
+    if (!saved) return;
+    setTitle("");
+  }
+
+  const byDay = new Map<string, Task[]>();
+  for (const t of tasks) byDay.set(t.due!, [...(byDay.get(t.due!) ?? []), t]);
+  const month = cursor.getMonth();
+  const shift = (n: number) =>
+    setCursor(new Date(cursor.getFullYear(), month + n, 1));
+  const dayTasks = byDay.get(selected) ?? [];
+
+  return (
+    <section className="grid gap-5 min-[1150px]:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className={`${card} calendar-panel min-w-0`}>
+        <div className="mb-5 flex items-center gap-2">
+          <button
+            onClick={() => shift(-1)}
+            aria-label="Previous month"
+            className={ghost}
+          >
+            ‹
+          </button>
+          <h2 className="min-w-40 text-center font-medium">
+            {cursor.toLocaleDateString(undefined, {
+              month: "long",
+              year: "numeric",
+            })}
+          </h2>
+          <button
+            onClick={() => shift(1)}
+            aria-label="Next month"
+            className={ghost}
+          >
+            ›
+          </button>
+          <button
+            onClick={() => {
+              setCursor(
+                new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+              );
+              setSelected(now);
+            }}
+            className={`${ghost} ml-auto border border-stone-200 dark:border-white/15`}
+          >
+            Today
+          </button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 text-center text-xs text-stone-500">
+          {WEEKDAYS.map((d) => (
+            <div key={d}>{d}</div>
+          ))}
+        </div>
+        <div className="mt-1 grid grid-cols-7 gap-1">
+          {monthGrid(cursor.getFullYear(), month).map((d) => {
+            const key = iso(d);
+            const items = byDay.get(key) ?? [];
+            return (
+              <button
+                key={key}
+                onClick={() => setSelected(key)}
+                aria-pressed={key === selected}
+                aria-current={key === now ? "date" : undefined}
+                aria-label={d.toLocaleDateString(undefined, {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })}
+                className={`calendar-day flex flex-col items-start gap-0.5 overflow-hidden rounded-[10px] border p-1.5 text-left text-xs transition-[border-color,box-shadow] duration-150 ${
+                  key === selected
+                    ? ""
+                    : "border-stone-200/80 hover:border-stone-300 dark:border-white/[0.08] dark:hover:border-white/20"
+                } ${d.getMonth() === month ? "bg-white dark:bg-[#1D1D1A]" : "bg-transparent text-stone-400"}`}
+              >
+                <span className="font-medium tabular-nums">{d.getDate()}</span>
+                {items.slice(0, 2).map((t) => (
+                  <span
+                    key={t.id}
+                    className={`w-full truncate ${t.done ? "text-stone-400 line-through" : !t.done && key < now ? "text-red-600" : ""}`}
+                  >
+                    {t.title}
+                  </span>
+                ))}
+                {items.length > 2 && (
+                  <span className="text-stone-400">
+                    +{items.length - 2} more
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <aside className={`${card} h-fit space-y-4 p-5`}>
+        <p className="eyebrow mb-0!">THE DAY AHEAD</p>
+        <h3 className="font-medium text-sm">
+          {new Date(selected + "T00:00").toLocaleDateString(undefined, {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+          })}
+        </h3>
+        <form onSubmit={add} className="flex flex-wrap gap-2">
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Add task this day…"
+            aria-label="Task title"
+            className={`${field} w-full min-w-0`}
+          />
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as Task["kind"])}
+            aria-label="Kind"
+            className={`${field} px-1.5`}
+          >
+            <option value="study">Study</option>
+            <option value="coding">Coding</option>
+          </select>
+          <button
+            className={`${ghost} ml-auto border border-stone-200 dark:border-white/15`}
+            type="submit"
+          >
+            + Add task
+          </button>
+        </form>
+        {error && (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        )}
+        <ul className="space-y-1">
+          {dayTasks.map((t) => (
+            <li key={t.id}>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={t.done === 1}
+                  onChange={() =>
+                    run("UPDATE tasks SET done = $1 WHERE id = $2", [
+                      t.done ? 0 : 1,
+                      t.id,
+                    ])
+                  }
+                  className={check}
+                />
+                <span className={t.done ? "text-stone-400 line-through" : ""}>
+                  {t.title}
+                </span>
+                <span className="ml-auto text-xs text-stone-500">{t.kind}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        {dayTasks.length === 0 && (
+          <p className="text-sm text-stone-500">
+            Nothing due. A little breathing room.
+          </p>
+        )}
+      </aside>
+    </section>
+  );
+}
