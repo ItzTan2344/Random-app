@@ -1,6 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
 
 export function Diagram({ source }: { source: string }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -11,7 +14,7 @@ export function Diagram({ source }: { source: string }) {
     setSvg("");
     setError("");
     import("mermaid").then(async ({ default: mermaid }) => {
-      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral", suppressErrorRendering: true });
+      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "dark", suppressErrorRendering: true });
       const result = await mermaid.render(`diagram-${id}`, source);
       if (!cancelled) setSvg(result.svg);
     }).catch(() => { if (!cancelled) setError("Couldn't render this diagram. Check the Mermaid syntax in Write mode."); });
@@ -45,7 +48,7 @@ function wikiLinks() {
 }
 
 export function NotePreview({ body, openNote }: { body: string; openNote: (title: string) => void }) {
-  return <div className="nerd-prose"><Markdown remarkPlugins={[remarkGfm, wikiLinks]} components={{
+  return <div className="nerd-prose"><Markdown remarkPlugins={[remarkGfm, remarkMath, wikiLinks]} rehypePlugins={[[rehypeKatex, { strict: false, trust: false }]]} components={{
     a: ({ href, children }) => href?.startsWith("#note=") ? <button className="nerd-wikilink" onClick={() => openNote(decodeURIComponent(href.slice(6)))}>{children}</button> : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
     img: ({ alt }) => <span>[Image blocked for privacy: {alt || "external image"}]</span>,
     pre: ({ children, node }) => node?.children.some(child => child.type === "element" && child.tagName === "code" && Array.isArray(child.properties.className) && child.properties.className.includes("language-mermaid")) ? <div>{children}</div> : <pre>{children}</pre>,

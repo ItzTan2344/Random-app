@@ -1,5 +1,5 @@
 // The same policy is also sent as an HTTP header by the Rust protocol handler.
 export const ARTIFACT_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 export function artifactDocument(html: string) {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><style>html{color-scheme:light}body{margin:20px;font:15px/1.6 system-ui;color:#283c35}button,input,select{font:inherit}svg,canvas{max-width:100%}</style></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><style>html{color-scheme:dark;background:#000}body{margin:20px;font:15px/1.6 system-ui;background:#000;color:#e5e5e5}button,input,select{font:inherit}svg,canvas{max-width:100%}</style></head><body>${html}</body></html>`;
 }

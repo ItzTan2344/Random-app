@@ -1081,12 +1081,31 @@ h1 {
 .nerd-prose a, .nerd-wikilink { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .nerd-wikilink { background: var(--accent-soft); border: 0; border-radius: 3px; padding: 0 4px; }
 .nerd-prose table { border-collapse: collapse; display: block; overflow: auto; } .nerd-prose th, .nerd-prose td { border: 1px solid var(--line); padding: 8px 12px; }
-.nerd-diagram { overflow: auto; padding: 16px; background: #fff; border-radius: 8px; color: #283c35; } .nerd-diagram svg { max-width: 100%; height: auto; margin: auto; }
+.nerd-diagram { overflow: auto; padding: 16px; background: #000; border-radius: 8px; color: #e5e5e5; } .nerd-diagram svg { max-width: 100%; height: auto; margin: auto; }
 @media (max-width: 1050px) { .nerd-room { grid-template-columns: 180px minmax(0, 1fr); } .nerd-page-heading { padding: 24px 22px 12px; } .nerd-editor, .nerd-prose { padding-left: 22px; padding-right: 22px; } }
 @media (max-width: 700px) { .nerd-room { grid-template-columns: 1fr; } .nerd-shelf { border-right: 0; border-bottom: 1px solid var(--line); } .nerd-note-list { max-height: 180px; } .nerd-shelf-footer { display: none; } .nerd-toolbar { padding: 10px; } }
 .nerd-room-sessions { grid-template-columns: minmax(0, 1fr); }
 .nerd-room-sessions > .nerd-shelf { display: none; }
 .study-workspace { min-width: 0; }
+.study-workspace {
+  --study-keyword: #7950a3;
+  --study-code: #087589;
+  --study-emphasis: #946015;
+}
+:root[data-theme="dark"] .study-workspace {
+  --study-keyword: #d6a2f0;
+  --study-code: #63cde0;
+  --study-emphasis: #e8bd76;
+}
+.study-workspace .nerd-prose strong { color: var(--study-keyword); font-weight: 650; }
+.study-workspace .nerd-prose em { color: var(--study-emphasis); }
+.study-workspace .nerd-prose :not(pre) > code {
+  color: var(--study-code);
+  background: color-mix(in srgb, var(--study-code) 9%, transparent);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+.study-workspace .nerd-prose a { color: var(--study-code); }
 .study-connection { border-bottom: 1px solid var(--line); font-size: 12px; }
 .study-connection > summary { display: flex; align-items: center; gap: 9px; padding: 16px 24px; cursor: pointer; list-style: none; }
 .study-connection > summary > span:last-child { margin-left: auto; color: var(--muted); }
@@ -1122,6 +1141,8 @@ h1 {
 .study-choices input { accent-color: var(--accent); margin-top: 3px; flex-shrink: 0; }
 .study-feedback { padding-top: 16px; font-size: 13px; }
 .study-feedback > p { font-weight: 600; color: var(--accent); margin-bottom: 8px; }
+.study-feedback > p.is-incorrect { color: #b93838; }
+:root[data-theme="dark"] .study-feedback > p.is-incorrect { color: #ff8585; }
 .study-reveal { border-left: 2px solid var(--line); padding-left: 14px; }
 .study-reveal > div { margin-top: 12px; }
 .study-slider { padding: 20px; background: var(--field); border-radius: 12px; }
@@ -1131,7 +1152,7 @@ h1 {
 .study-slider input { width: 100%; accent-color: var(--accent); margin-top: 18px; }
 .study-artifact { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .study-artifact header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: var(--field); font-size: 12px; }
-.study-artifact iframe { width: 100%; height: 440px; border: 0; background: white; display: block; }
+.study-artifact iframe { width: 100%; height: 440px; border: 0; background: #000; display: block; }
 .study-artifact > p { padding: 20px; font-size: 12px; }
 .study-error { padding: 12px 16px; background: var(--accent-soft); border-radius: 8px; font-size: 12px; margin-bottom: 20px; overflow-wrap: anywhere; }
 @media (max-width: 850px) { .study-session-layout { grid-template-columns: 1fr; } .study-session-shelf { border-right: 0; border-bottom: 1px solid var(--line); } .study-session-shelf nav { display: flex; overflow-x: auto; } .study-session-shelf nav button { flex-shrink: 0; max-width: 210px; } .study-session-shelf form { grid-template-columns: minmax(0, 1fr) auto; } .study-session-heading { align-items: flex-start; flex-direction: column; } }

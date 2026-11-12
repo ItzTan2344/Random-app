@@ -9,7 +9,7 @@ export const responseSchema = object({
   title: string('Short response heading', 500),
   prompt: string('Optional original user prompt or follow-up context', 65536),
   blocks: { type: 'array', maxItems: 100, items: { oneOf: [
-    block('markdown', { body: string('Concise Markdown explanation; supports GFM and Mermaid fences') }),
+    block('markdown', { body: string('Concise Markdown explanation; supports GFM, Mermaid fences, and LaTeX ($inline$, $$block$$). Use **key terms** sparingly for purple emphasis, `inline code` for cyan technical terms, and *emphasis* for amber accents. Highlight only important words, not whole paragraphs. These styles also work in reveal bodies and quiz explanations.') }),
     block('diagram', { source: string('Mermaid diagram source') }),
     block('quiz', { question: string('A short question'), choices: { type: 'array', minItems: 2, maxItems: 20, items: string('Choice text') }, answer: { type: 'integer', minimum: 0, description: 'Zero-based correct choice index' }, explanation: string('Short feedback in Markdown') }),
     block('reveal', { label: string('Optional detail heading'), body: string('Optional detail in Markdown') }),
