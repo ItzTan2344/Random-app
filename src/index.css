@@ -1140,6 +1140,10 @@ h1 {
 .study-choices label { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; }
 .study-choices label.is-selected { background: var(--accent-soft); border-color: var(--accent); }
 .study-choices input { accent-color: var(--accent); margin-top: 3px; flex-shrink: 0; }
+.study-choices label.is-selected.is-incorrect { color: #b93838; border-color: #b93838; background: #b9383814; }
+.study-choices label.is-incorrect input { accent-color: #b93838; }
+:root[data-theme="dark"] .study-choices label.is-selected.is-incorrect { color: #ff8585; border-color: #ff8585; background: #ff858514; }
+:root[data-theme="dark"] .study-choices label.is-incorrect input { accent-color: #ff8585; }
 .study-feedback { padding-top: 16px; font-size: 13px; }
 .study-feedback > p { font-weight: 600; color: var(--accent); margin-bottom: 8px; }
 .study-feedback > p.is-incorrect { color: #b93838; }
