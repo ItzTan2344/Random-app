@@ -183,3 +183,15 @@ fn separate_connections_do_not_overwrite_and_note_reads_preserve_storage() {
         json!([])
     );
 }
+
+#[test]
+fn deletes_session_with_history_and_interactions() {
+    let mut store = Store::open_memory().unwrap();
+    let sid = create(&mut store)["id"].as_str().unwrap().to_string();
+    store.dispatch("study_append_response", json!({"sessionId":sid,"expectedRevision":0,"requestId":"a1","response":response("r2")})).unwrap();
+    store.dispatch("study_set_interaction", json!({"sessionId":sid,"responseId":"r1","blockId":"intro","definition":response("r1")["blocks"][0],"value":true})).ok();
+    store.dispatch("study_delete_session", json!({"sessionId":sid})).unwrap();
+    assert_eq!(store.version_count(&sid), 0);
+    assert_eq!(store.dispatch("study_list_sessions", json!({})).unwrap(), json!([]));
+    assert_eq!(store.dispatch("study_delete_session", json!({"sessionId":sid})).unwrap_err().code, "not_found");
+}

@@ -61,6 +61,18 @@ impl Store {
                 read_interactions(&self.connection, sid)
             }
             "study_set_interaction" => self.set_interaction(&args),
+            "study_delete_session" => {
+                let sid = id(&args, "sessionId")?;
+                let tx = self.connection.transaction()?;
+                for table in ["study_interactions", "study_versions"] {
+                    tx.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [sid])?;
+                }
+                if tx.execute("DELETE FROM study_sessions WHERE id=?1", [sid])? == 0 {
+                    return Err(StudyError::new("not_found", "Session not found"));
+                }
+                tx.commit()?;
+                Ok(json!({"deleted":true}))
+            }
             "study_create_session"
             | "study_append_response"
             | "study_update_response"

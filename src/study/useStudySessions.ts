@@ -105,5 +105,11 @@ export function useStudySessions() {
     void refreshList();
     if (selectedRef.current) void load(selectedRef.current);
   }, [load, refreshList, saveDraft]);
-  return { sessions, session, interactions, selected, select, loading, error: error || interactionError, setError, setInteraction, retry, refreshList };
+  const remove = useCallback(async (sid: string) => {
+    await studyApi.remove(sid);
+    for (const [key, draft] of drafts) if (draft.sessionId === sid) drafts.delete(key);
+    notifyDrafts();
+    await refreshList();
+  }, [refreshList]);
+  return { sessions, session, interactions, selected, select, loading, error: error || interactionError, setError, setInteraction, retry, refreshList, remove };
 }

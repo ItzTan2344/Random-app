@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ContextMenu } from "../components/interior/context-menu";
 import { field, ghost } from "../ui";
 import { ConnectionPanel } from "./ConnectionPanel";
 import { errorMessage, studyApi } from "./api";
@@ -16,6 +17,13 @@ export function StudySessions() {
     catch (e) { workspace.setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
+  async function remove(id: string, name: string) {
+    if (!window.confirm(`Delete “${name}”? This can't be undone.`)) return;
+    setBusy(true);
+    try { await workspace.remove(id); }
+    catch (e) { workspace.setError(errorMessage(e)); }
+    finally { setBusy(false); }
+  }
   async function undo() {
     if (!workspace.session) return;
     setBusy(true);
@@ -28,7 +36,7 @@ export function StudySessions() {
     <div className="study-session-layout"><aside className="study-session-shelf">
       <span className="nerd-shelf-heading">STUDY SESSIONS</span>
       <form onSubmit={e => { e.preventDefault(); void create(); }}><input className={field} aria-label="New session title" value={title} onChange={e => setTitle(e.target.value)} placeholder="A topic to explore" maxLength={120} /><button className={ghost} disabled={busy || !title.trim()}>+ New session</button></form>
-      <nav aria-label="Study sessions">{workspace.sessions.map(s => <button key={s.id} aria-current={workspace.selected === s.id ? "page" : undefined} className={`nerd-note-item ${workspace.selected === s.id ? "is-selected" : ""}`} onClick={() => workspace.select(s.id)}><span>{s.title}</span><small>{s.responseCount} {s.responseCount === 1 ? "response" : "responses"}</small></button>)}</nav>
+      <nav aria-label="Study sessions">{workspace.sessions.map(s => <ContextMenu key={s.id} className="grid rounded-[9px]" label={`${s.title} options`} items={[{ id: "delete", label: "Delete session", onSelect: () => void remove(s.id, s.title) }]}><button aria-current={workspace.selected === s.id ? "page" : undefined} className={`nerd-note-item ${workspace.selected === s.id ? "is-selected" : ""}`} onClick={() => workspace.select(s.id)}><span>{s.title}</span><small>{s.responseCount} {s.responseCount === 1 ? "response" : "responses"}</small></button></ContextMenu>)}</nav>
     </aside><main className="study-session-page">
       {workspace.error && <div className="study-error" role="alert">{workspace.error} <button className={ghost} onClick={workspace.retry}>Retry</button></div>}
       {workspace.session ? <><header className="study-session-heading"><div><span className="nerd-hint">A PLACE TO UNDERSTAND</span><h2>{workspace.session.title}</h2></div><button className={ghost} disabled={busy || workspace.session.revision === 0} onClick={() => void undo()}>Undo agent edit</button></header>
