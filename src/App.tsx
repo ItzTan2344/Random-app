@@ -5,6 +5,9 @@ import {
   type CommandItem,
 } from "./components/interior/command-palette";
 import { Icon } from "./components/Icon";
+import { recall, remember } from "./ui";
+import { db, getKv, type Task } from "./db";
+import { FocusTimer } from "./FocusTimer";
 
 // Separate chunks keep the study SDK out of the other workspaces.
 const VIEWS = {
@@ -73,8 +76,35 @@ const COMMANDS: CommandItem[] = SECTIONS.map((s, i) => ({
 }));
 
 export default function App() {
-  const [section, setSection] = useState<Section>("tasks");
+  const [section, setSection] = useState<Section>(() => {
+    const saved = recall("section");
+    return saved in VIEWS ? (saved as Section) : "tasks";
+  });
+  useEffect(() => remember("section", section), [section]);
   const [palette, setPalette] = useState(false);
+  const [found, setFound] = useState<CommandItem[]>([]); // open tasks and notes, searchable from the palette
+  const [visit, setVisit] = useState(0); // bumped to reopen a workspace on a picked note
+  useEffect(() => {
+    if (!palette) return;
+    // The palette's own autoFocus only fires when it mounts (closed), so focus the box on open.
+    document.querySelector<HTMLInputElement>(".command-surface input")?.focus({ preventScroll: true });
+    let active = true;
+    (async () => {
+      const tasks = await (await db()).select<Task[]>(
+        "SELECT * FROM tasks WHERE done = 0 ORDER BY due IS NULL, due, id",
+      );
+      const raw = await getKv("nerd_room_notes_v1");
+      const notes: { id: string; title: string }[] = raw ? JSON.parse(raw) : [];
+      if (active)
+        setFound([
+          ...tasks.map((t) => ({ id: `task:${t.id}`, label: t.title, hint: "Task" })),
+          ...notes.map((n) => ({ id: `note:${n.id}`, label: n.title || "Untitled note", hint: "Note" })),
+        ]);
+    })().catch(() => {}); // outside the desktop app the palette still navigates
+    return () => {
+      active = false;
+    };
+  }, [palette]);
   const [date, setDate] = useState(() => new Date());
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -112,7 +142,7 @@ export default function App() {
           </div>
           <button onClick={() => setPalette(true)} className="workspace-search">
             <Icon name="search" size={17} />
-            <span>Find a workspace</span>
+            <span>Search</span>
             <kbd>Ctrl K</kbd>
           </button>
           <div className="nav-caption">WORKSPACE</div>
@@ -130,15 +160,7 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <div className="sidebar-note">
-            <Icon name="leaf" size={26} />
-            <p>
-              A place to put things
-              <br />
-              <strong>and a little room to think.</strong>
-            </p>
-            <span>One thing at a time.</span>
-          </div>
+          <FocusTimer />
           <div className="sidebar-footer">
             <span className="profile-mark">P</span>
             <div>
@@ -185,18 +207,23 @@ export default function App() {
                 </div>
               }
             >
-              <View />
+              <View key={visit} />
             </Suspense>
           </main>
         </div>
         <CommandPalette
           className="command-surface"
           open={palette}
-          items={COMMANDS}
+          items={[...COMMANDS, ...found]}
           autoFocus
-          placeholder="Where would you like to go?"
+          placeholder="Go to a workspace, task, or note…"
           onSelect={(item) => {
-            setSection(item.id as Section);
+            if (item.id.startsWith("note:")) {
+              remember("nerd_note", item.id.slice(5));
+              remember("nerd_view", "write");
+              setSection("whiteboard");
+              setVisit((v) => v + 1);
+            } else setSection(item.id.startsWith("task:") ? "tasks" : (item.id as Section));
             setPalette(false);
           }}
           onDismiss={() => setPalette(false)}

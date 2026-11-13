@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -47,11 +47,12 @@ function wikiLinks() {
   };
 }
 
-export function NotePreview({ body, openNote }: { body: string; openNote: (title: string) => void }) {
+// Memoized: parsing Markdown and KaTeX is the slow part, so skip it when the text is unchanged.
+export const NotePreview = memo(function NotePreview({ body, openNote }: { body: string; openNote: (title: string) => void }) {
   return <div className="nerd-prose"><Markdown remarkPlugins={[remarkGfm, remarkMath, wikiLinks]} rehypePlugins={[[rehypeKatex, { strict: false, trust: false }]]} components={{
     a: ({ href, children }) => href?.startsWith("#note=") ? <button className="nerd-wikilink" onClick={() => openNote(decodeURIComponent(href.slice(6)))}>{children}</button> : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
     img: ({ alt }) => <span>[Image blocked for privacy: {alt || "external image"}]</span>,
     pre: ({ children, node }) => node?.children.some(child => child.type === "element" && child.tagName === "code" && Array.isArray(child.properties.className) && child.properties.className.includes("language-mermaid")) ? <div>{children}</div> : <pre>{children}</pre>,
     code: ({ className, children }) => className === "language-mermaid" ? <Diagram source={String(children).trim()} /> : <code className={className}>{children}</code>,
   }}>{body || "*This page is waiting for an idea.*"}</Markdown></div>;
-}
+});

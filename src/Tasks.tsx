@@ -1,10 +1,22 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { db, today, type Task } from "./db";
+import { db, dueLabel, today, toggleTask, type Task } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
 import { ProgressBar } from "./components/interior/progress-bar";
-import { card, check, chip, field, primary } from "./ui";
+import { card, check, chip, field, ghost, primary } from "./ui";
 import { Icon } from "./components/Icon";
+
+const REPEATS = [
+  { value: "", label: "No repeat" },
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+];
+const repeatOptions = REPEATS.map((r) => (
+  <option key={r.value} value={r.value}>
+    {r.label}
+  </option>
+));
 
 const FILTERS = [
   { value: "all", label: "All" },
@@ -18,7 +30,9 @@ export function Tasks() {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<Task["kind"]>("study");
   const [due, setDue] = useState("");
+  const [repeat, setRepeat] = useState<Task["repeat"]>("");
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState<Task | null>(null); // draft of the row being edited
 
   async function reload() {
     const d = await db();
@@ -55,19 +69,131 @@ export function Tasks() {
     e.preventDefault();
     const t = title.trim();
     if (!t) return;
-    const saved = await run("INSERT INTO tasks (title, kind, due) VALUES ($1, $2, $3)", [
-      t,
-      kind,
-      due || null,
-    ]);
+    const saved = await run(
+      "INSERT INTO tasks (title, kind, due, repeat) VALUES ($1, $2, $3, $4)",
+      [t, kind, due || (repeat ? today() : null), repeat], // a repeating task needs a date to repeat from
+    );
     if (!saved) return;
     setTitle("");
     setDue("");
+    setRepeat("");
   }
 
   const shown =
     filter === "all" ? tasks : tasks.filter((t) => t.kind === filter);
+  const openShown = shown.filter((t) => !t.done);
+  const doneShown = shown.filter((t) => t.done);
   const now = today();
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    const t = editing.title.trim();
+    if (!t) return;
+    const saved = await run(
+      "UPDATE tasks SET title = $1, kind = $2, due = $3, repeat = $4 WHERE id = $5",
+      [t, editing.kind, editing.due || (editing.repeat ? today() : null), editing.repeat, editing.id],
+    );
+    if (saved) setEditing(null);
+  }
+
+  const row = (t: Task) =>
+    editing?.id === t.id ? (
+      <li key={t.id} className="task-row">
+        <form
+          onSubmit={saveEdit}
+          onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input
+            autoFocus
+            value={editing.title}
+            onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+            aria-label="Task title"
+            className={`${field} min-w-40 flex-1`}
+          />
+          <select
+            value={editing.kind}
+            onChange={(e) =>
+              setEditing({ ...editing, kind: e.target.value as Task["kind"] })
+            }
+            aria-label="Kind"
+            className={field}
+          >
+            <option value="study">Study</option>
+            <option value="coding">Coding</option>
+          </select>
+          <input
+            type="date"
+            value={editing.due ?? ""}
+            onChange={(e) => setEditing({ ...editing, due: e.target.value })}
+            aria-label="Due date"
+            className={field}
+          />
+          <select
+            value={editing.repeat}
+            onChange={(e) =>
+              setEditing({ ...editing, repeat: e.target.value as Task["repeat"] })
+            }
+            aria-label="Repeat"
+            className={field}
+          >
+            {repeatOptions}
+          </select>
+          <button className={primary}>Save</button>
+          <button type="button" className={ghost} onClick={() => setEditing(null)}>
+            Cancel
+          </button>
+        </form>
+      </li>
+    ) : (
+      <li key={t.id} className="task-row flex items-center gap-3 text-[13px]">
+        <label className="flex min-w-0 flex-1 items-center gap-3">
+          <input
+            type="checkbox"
+            checked={t.done === 1}
+            onChange={() => run(...toggleTask(t))}
+            className={check}
+          />
+          <span
+            className={`break-words ${t.done ? "text-stone-400 line-through" : ""}`}
+          >
+            {t.title}
+          </span>
+        </label>
+        <span className={chip}>{t.kind}</span>
+        {t.repeat && (
+          <span
+            className="text-[12px] text-stone-500"
+            title={`Repeats ${t.repeat}. Checking it off moves it to the next date.`}
+          >
+            ↻ {t.repeat}
+          </span>
+        )}
+        {t.due && (
+          <span
+            title={t.due}
+            className={`text-[12px] tabular-nums ${!t.done && t.due < now ? "text-red-600" : "text-stone-500"}`}
+          >
+            {dueLabel(t.due, now)}
+          </span>
+        )}
+        <button
+          className={ghost}
+          onClick={() => setEditing(t)}
+          aria-label={`Edit ${t.title}`}
+        >
+          Edit
+        </button>
+        <HoldToConfirm
+          duration={700}
+          confirmLabel="Deleted"
+          onConfirm={() => run("DELETE FROM tasks WHERE id = $1", [t.id])}
+        >
+          Delete
+        </HoldToConfirm>
+      </li>
+    );
   const unavailable = error.startsWith("Database unavailable");
   const open = tasks.filter((t) => !t.done);
   const completed = tasks.length - open.length;
@@ -92,6 +218,7 @@ export function Tasks() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="New task…"
+              autoFocus
               aria-label="Task title"
               className={`${field} task-title min-w-0 w-full`}
             />
@@ -111,6 +238,14 @@ export function Tasks() {
               aria-label="Due date"
               className={field}
             />
+            <select
+              value={repeat}
+              onChange={(e) => setRepeat(e.target.value as Task["repeat"])}
+              aria-label="Repeat"
+              className={field}
+            >
+              {repeatOptions}
+            </select>
             <button className={primary}>
               <Icon name="plus" size={15} /> Add task
             </button>
@@ -125,7 +260,7 @@ export function Tasks() {
             className="interior-tabs w-full max-w-64"
           />
           <span className="task-count">
-            {shown.length} {shown.length === 1 ? "task" : "tasks"}
+            {openShown.length} open
           </span>
         </div>
 
@@ -135,50 +270,37 @@ export function Tasks() {
           </p>
         )}
 
-        <ul
-          className={`${card} divide-y divide-stone-100 dark:divide-white/[0.06] ${shown.length ? "" : "hidden"}`}
-        >
-          {shown.map((t) => (
-            <li
-              key={t.id}
-              className="task-row flex items-center gap-3 text-[13px]"
-            >
-              <label className="flex min-w-0 flex-1 items-center gap-3">
-                <input
-                  type="checkbox"
-                  checked={t.done === 1}
-                  onChange={() =>
-                    run("UPDATE tasks SET done = $1 WHERE id = $2", [
-                      t.done ? 0 : 1,
-                      t.id,
-                    ])
-                  }
-                  className={check}
-                />
-                <span
-                  className={`break-words ${t.done ? "text-stone-400 line-through" : ""}`}
-                >
-                  {t.title}
-                </span>
-              </label>
-              <span className={chip}>{t.kind}</span>
-              {t.due && (
-                <span
-                  className={`font-mono text-[12px] tabular-nums ${!t.done && t.due < now ? "text-red-600" : "text-stone-500"}`}
-                >
-                  {t.due}
-                </span>
-              )}
+        {openShown.length > 0 && (
+          <ul className={`${card} divide-y divide-stone-100 dark:divide-white/[0.06]`}>
+            {openShown.map(row)}
+          </ul>
+        )}
+        {openShown.length === 0 && doneShown.length > 0 && (
+          <p className="task-count px-1">All caught up. Nothing open here.</p>
+        )}
+        {doneShown.length > 0 && (
+          <details className="mt-4">
+            <summary className="task-count cursor-pointer px-1 py-2">
+              Completed ({doneShown.length})
+            </summary>
+            <ul className={`${card} divide-y divide-stone-100 dark:divide-white/[0.06]`}>
+              {doneShown.map(row)}
+            </ul>
+            <div className="mt-3 flex justify-end">
               <HoldToConfirm
-                duration={700}
-                confirmLabel="Deleted"
-                onConfirm={() => run("DELETE FROM tasks WHERE id = $1", [t.id])}
+                duration={900}
+                confirmLabel="Cleared"
+                onConfirm={() =>
+                  filter === "all"
+                    ? run("DELETE FROM tasks WHERE done = 1", [])
+                    : run("DELETE FROM tasks WHERE done = 1 AND kind = $1", [filter])
+                }
               >
-                Delete
+                Clear completed
               </HoldToConfirm>
-            </li>
-          ))}
-        </ul>
+            </div>
+          </details>
+        )}
         {shown.length === 0 && !error && (
           <div className={`${card} task-empty`}>
             <div className="empty-icon">

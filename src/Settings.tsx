@@ -1,6 +1,7 @@
 ﻿import { useState } from "react";
 import { backupDatabase } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
+import { LoadingButton } from "./components/interior/loading-button";
 import { Icon } from "./components/Icon";
 import {
   DEFAULT_APPEARANCE,
@@ -36,7 +37,6 @@ const ACCENTS = [
   },
 ] as const;
 export function Settings() {
-  const [backingUp, setBackingUp] = useState(false);
   const [backupStatus, setBackupStatus] = useState("");
   const appearance = useAppearance();
   const [status, setStatus] = useState("");
@@ -161,12 +161,16 @@ export function Settings() {
         <div className={`${card} settings-card p-5`}>
           <h3 className="section-title">Local data backup</h3>
           <p className="section-subtitle">Create a separate copy of your tasks, transactions, notes, and board. Backups contain personal data; keep them private.</p>
-          <button className={ghost} disabled={backingUp} onClick={async () => {
-            setBackingUp(true);
-            try { setBackupStatus(`Backup saved: ${await backupDatabase()}`); }
-            catch (error) { setBackupStatus(`Backup failed: ${error}`); }
-            finally { setBackingUp(false); }
-          }}>{backingUp ? "Creating backup?" : "Create backup"}</button>
+          <LoadingButton
+            className="h-8! text-[12px]!"
+            pendingLabel="Creating backup…"
+            successLabel="Backup saved"
+            errorLabel="Backup failed"
+            onAction={async () => setBackupStatus(`Backup saved: ${await backupDatabase()}`)}
+            onError={(error) => setBackupStatus(`Backup failed: ${error}`)}
+          >
+            Create backup
+          </LoadingButton>
           <p role="status" className="section-subtitle break-all">{backupStatus}</p>
         </div>
         <div className="settings-footer">

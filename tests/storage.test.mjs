@@ -43,3 +43,21 @@ test('local date uses calendar components rather than locale formatting', async 
   const store = await storage({});
   assert.equal(store.localDate(new Date(2026, 0, 2, 23)), '2026-01-02');
 });
+test('due labels are relative near today and dated otherwise', async () => {
+  const { dueLabel } = await storage({});
+  assert.equal(dueLabel('2026-03-01', '2026-03-01'), 'Today');
+  assert.equal(dueLabel('2026-03-01', '2026-02-28'), 'Tomorrow');
+  assert.equal(dueLabel('2025-12-31', '2026-01-01'), 'Yesterday');
+  assert.match(dueLabel('2026-03-09', '2026-03-01'), /9/);
+  assert.doesNotMatch(dueLabel('2026-03-09', '2026-03-01'), /2026/);
+  assert.match(dueLabel('2027-03-09', '2026-03-01'), /2027/);
+});
+test('repeating tasks land on the next date after today', async () => {
+  const { nextDue } = await storage({});
+  assert.equal(nextDue('2026-03-01', 'daily', '2026-03-01'), '2026-03-02');
+  assert.equal(nextDue('2026-02-20', 'daily', '2026-03-01'), '2026-03-02');
+  assert.equal(nextDue('2026-03-02', 'weekly', '2026-03-11'), '2026-03-16');
+  assert.equal(nextDue('2026-01-31', 'monthly', '2026-01-31'), '2026-02-28');
+  assert.equal(nextDue('2026-12-15', 'monthly', '2026-12-01'), '2027-01-15');
+  assert.equal(nextDue(null, 'weekly', '2026-03-01'), '2026-03-08');
+});

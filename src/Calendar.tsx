@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { db, today, localDate, type Task } from "./db";
+import { db, today, localDate, toggleTask, type Task } from "./db";
 import { card, check, field, ghost } from "./ui";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -127,7 +127,11 @@ export function Calendar() {
             return (
               <button
                 key={key}
-                onClick={() => setSelected(key)}
+                onClick={() => {
+                  setSelected(key);
+                  if (d.getMonth() !== month)
+                    setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+                }}
                 aria-pressed={key === selected}
                 aria-current={key === now ? "date" : undefined}
                 aria-label={d.toLocaleDateString(undefined, {
@@ -202,17 +206,12 @@ export function Calendar() {
         )}
         <ul className="space-y-1">
           {dayTasks.map((t) => (
-            <li key={t.id}>
-              <label className="flex items-center gap-2 text-sm">
+            <li key={t.id} className="flex items-center gap-1">
+              <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   checked={t.done === 1}
-                  onChange={() =>
-                    run("UPDATE tasks SET done = $1 WHERE id = $2", [
-                      t.done ? 0 : 1,
-                      t.id,
-                    ])
-                  }
+                  onChange={() => run(...toggleTask(t))}
                   className={check}
                 />
                 <span className={t.done ? "text-stone-400 line-through" : ""}>
@@ -220,6 +219,18 @@ export function Calendar() {
                 </span>
                 <span className="ml-auto text-xs text-stone-500">{t.kind}</span>
               </label>
+              <button
+                className={`${ghost} px-1.5!`}
+                title="Move to the next day"
+                aria-label={`Move ${t.title} to the next day`}
+                onClick={() => {
+                  const d = new Date(selected + "T00:00");
+                  d.setDate(d.getDate() + 1);
+                  run("UPDATE tasks SET due = $1 WHERE id = $2", [iso(d), t.id]);
+                }}
+              >
+                →
+              </button>
             </li>
           ))}
         </ul>

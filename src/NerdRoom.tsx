@@ -4,10 +4,12 @@ import { Whiteboard } from "./Whiteboard";
 import { NotePreview } from "./NotePreview";
 import { StudySessions } from "./study/StudySessions";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
-import { field, ghost, primary } from "./ui";
+import { field, ghost, primary, recall, remember } from "./ui";
 
 type Note = { id: string; title: string; body: string };
 const KEY = "nerd_room_notes_v1";
+const VIEWS = ["write", "preview", "board", "sessions"] as const;
+type View = (typeof VIEWS)[number];
 let noteWrites = Promise.resolve();
 const welcome = (): Note => ({ id: crypto.randomUUID(), title: "Welcome to Nerd room", body: "# A little room to understand\n\nA notebook for things you're learning. Write freely, connect ideas, and sketch when words aren't enough.\n\n## Make yourself at home\n\n- Create a note for each topic\n- Connect ideas with [[linked notes]]\n- Use **bold**, *italics*, lists, and fenced code blocks\n- Switch to **Preview** to read your notes\n- Open **Sketch board** for handwritten work\n\n## Draw with text\n\nUse a fenced `mermaid` block to turn an idea into a diagram:\n\n```mermaid\nflowchart LR\n  Question --> Explore\n  Explore --> Understand\n  Understand --> Question\n```\n\n> Tutor connections are coming later. For now, this space is yours.\n" });
 
@@ -18,14 +20,16 @@ export function NerdRoom() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Loading notes…");
   const [query, setQuery] = useState("");
-  const [view, setView] = useState<"write" | "preview" | "board" | "sessions">("write");
+  const [view, setView] = useState<View>(() => { const v = recall("nerd_view") as View; return VIEWS.includes(v) ? v : "write"; });
+  useEffect(() => remember("nerd_view", view), [view]);
+  useEffect(() => { if (selected) remember("nerd_note", selected); }, [selected]);
   const revision = useRef(0);
   useEffect(() => {
     let active = true;
     noteWrites.then(() => getKv(KEY)).then(raw => {
       const data: unknown = raw ? JSON.parse(raw) : [welcome()];
       if (!Array.isArray(data) || !data.every(n => n && typeof n.id === "string" && typeof n.title === "string" && typeof n.body === "string")) throw new Error("Invalid notes data");
-      if (active) { setNotes(data); setSelected(data[0]?.id || ""); setReady(true); setStatus("Saved locally"); }
+      if (active) { setNotes(data); setSelected(data.find(n => n.id === recall("nerd_note"))?.id || data[0]?.id || ""); setReady(true); setStatus("Saved locally"); }
     }).catch(e => { if (active) { setError(`Could not load notes. Open the desktop app to use local storage. ${e}`); setStatus("Notes unavailable"); } });
     return () => { active = false; };
   }, []);
@@ -56,7 +60,7 @@ export function NerdRoom() {
       <p className="nerd-shelf-footer">Connect a thought.<br />Follow it somewhere new.</p>
     </aside>
     <div className="nerd-desk">
-      <header className="nerd-toolbar"><div className="nerd-view-switch" aria-label="Workspace view">{(["write", "preview", "board", "sessions"] as const).map(v => <button key={v} className={view === v ? primary : ghost} aria-pressed={view === v} onClick={() => setView(v)}>{v === "board" ? "Sketch board" : v === "sessions" ? "Study sessions" : v === "write" ? "Write" : "Preview"}</button>)}</div>{view !== "sessions" && <span role="status" className="nerd-save-status">{status}</span>}</header>
+      <header className="nerd-toolbar"><div className="nerd-view-switch" aria-label="Workspace view">{VIEWS.map(v => <button key={v} className={view === v ? primary : ghost} aria-pressed={view === v} onClick={() => setView(v)}>{v === "board" ? "Sketch board" : v === "sessions" ? "Study sessions" : v === "write" ? "Write" : "Preview"}</button>)}</div>{view !== "sessions" && <span role="status" className="nerd-save-status">{status}</span>}</header>
       {error && view !== "sessions" && <p role="alert" className="px-5 py-2 text-sm text-red-600">{error}</p>}
       {view === "sessions" ? <StudySessions /> : view === "board" ? <div className="nerd-board"><Whiteboard /></div> : note ? <>
         <div className="nerd-page-heading"><span className="nerd-hint">NOTE / {String(notes.findIndex(n => n.id === note.id) + 1).padStart(2, "0")}</span><input aria-label="Note title" value={note.title} onChange={e => update(notes.map(n => n.id === note.id ? { ...n, title: e.target.value } : n))} placeholder="Untitled note" /></div>
