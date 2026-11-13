@@ -3,6 +3,8 @@
 
 :root {
   font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  /* Georgia has no Vietnamese glyphs (diacritics render detached); Cambria does. */
+  --serif: Cambria, "Times New Roman", serif;
   color: var(--ink);
   background: var(--paper);
   font-synthesis: none;
@@ -163,7 +165,7 @@ svg {
   color: var(--accent);
 }
 .sidebar-note p {
-  font-family: Georgia, serif;
+  font-family: var(--serif);
   font-size: 16px;
   line-height: 1.6;
   margin: 14px 0 10px;
@@ -192,7 +194,7 @@ svg {
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent);
-  font-family: Georgia, serif;
+  font-family: var(--serif);
   font-size: 16px;
 }
 .sidebar-footer div span {
@@ -251,7 +253,7 @@ svg {
   margin: 0 0 12px;
 }
 h1 {
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--serif);
   font-size: clamp(28px, 3vw, 39px);
   line-height: 1.2;
   letter-spacing: -1.5px;
@@ -454,7 +456,7 @@ h1 {
   border-radius: 14px;
 }
 .task-empty h3 {
-  font-family: Georgia, serif;
+  font-family: var(--serif);
   font-weight: 400;
   font-size: 21px;
   margin-bottom: 8px;
@@ -475,7 +477,7 @@ h1 {
   margin-bottom: 22px;
 }
 .focus-number {
-  font-family: Georgia, serif;
+  font-family: var(--serif);
   font-size: 56px;
   line-height: 1;
   letter-spacing: -3px;
@@ -508,7 +510,7 @@ h1 {
   padding: 24px 7px;
 }
 .quiet-note h3 {
-  font-family: Georgia, serif;
+  font-family: var(--serif);
   font-size: 19px;
   font-weight: 400;
   margin-bottom: 9px;
@@ -565,7 +567,7 @@ h1 {
   margin-bottom: 10px;
 }
 .money-stat .stat-value {
-  font-family: Georgia, serif;
+  font-family: var(--serif);
 }
 .board-surface {
   overflow: hidden;
@@ -582,7 +584,7 @@ h1 {
   padding: 26px 10px;
 }
 .study-empty h3 {
-  font-family: Georgia, serif;
+  font-family: var(--serif);
   font-size: 23px;
   font-weight: 400;
   margin-bottom: 12px;
@@ -988,8 +990,7 @@ h1 {
 }
 .settings-preview h3 {
   font:
-    28px Georgia,
-    serif;
+    28px var(--serif);
   letter-spacing: -0.7px;
 }
 .settings-preview .page-description {
@@ -1054,25 +1055,25 @@ h1 {
 .nerd-note-item.is-selected { background: var(--surface); border-color: var(--line); box-shadow: 0 2px 5px #00000005; }
 .nerd-note-item span { display: block; font-size: 13px; font-weight: 600; }
 .nerd-note-item small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; line-height: 1.7; color: var(--muted); margin-top: 4px; }
-.nerd-shelf-footer { margin-top: auto; padding: 24px 8px 4px; color: var(--muted); font-family: Georgia, serif; font-style: italic; font-size: 15px; line-height: 1.7; }
+.nerd-shelf-footer { margin-top: auto; padding: 24px 8px 4px; color: var(--muted); font-family: var(--serif); font-style: italic; font-size: 15px; line-height: 1.7; }
 .nerd-desk { min-width: 0; }
 .nerd-toolbar { min-height: 65px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
 .nerd-view-switch { display: flex; gap: 4px; }
 .nerd-save-status, .nerd-hint { font-size: 11px; color: var(--muted); }
 .nerd-page-heading { padding: 30px 36px 12px; }
 .nerd-page-heading > span { letter-spacing: .13em; }
-.nerd-page-heading input { display: block; width: 100%; background: transparent; border: 0; font-family: Georgia, serif; font-size: clamp(24px, 2.5vw, 36px); color: var(--ink); margin-top: 12px; }
+.nerd-page-heading input { display: block; width: 100%; background: transparent; border: 0; font-family: var(--serif); font-size: clamp(24px, 2.5vw, 36px); color: var(--ink); margin-top: 12px; }
 .nerd-editor { width: 100%; min-height: 390px; padding: 20px 36px; resize: vertical; background: transparent; border: 0; color: var(--ink); font-family: Consolas, monospace; font-size: 13px; line-height: 1.95; tab-size: 2; }
 .nerd-page-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 30px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .nerd-backlinks { border-top: 1px solid var(--line); padding: 18px 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .nerd-backlinks p { margin: 0; font-size: 12px; color: var(--muted); }
 .nerd-empty { padding: 80px 32px; text-align: center; }
-.nerd-empty h2 { font-family: Georgia, serif; font-size: 30px; }
+.nerd-empty h2 { font-family: var(--serif); font-size: 30px; }
 .nerd-empty p { margin: 12px 0 24px; color: var(--muted); }
 .nerd-board { padding: 16px; }
 .nerd-prose { min-height: 390px; padding: 12px 36px 32px; overflow-wrap: anywhere; line-height: 1.85; font-size: 14px; }
 .nerd-prose > * + * { margin-top: 16px; }
-.nerd-prose h1, .nerd-prose h2, .nerd-prose h3 { font-family: Georgia, serif; line-height: 1.3; font-weight: 500; }
+.nerd-prose h1, .nerd-prose h2, .nerd-prose h3 { font-family: var(--serif); line-height: 1.3; font-weight: 500; }
 .nerd-prose h1 { font-size: 30px; } .nerd-prose h2 { font-size: 24px; } .nerd-prose h3 { font-size: 19px; }
 .nerd-prose ul { list-style: disc; padding-left: 24px; } .nerd-prose ol { list-style: decimal; padding-left: 24px; }
 .nerd-prose pre { padding: 16px; background: var(--field); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
@@ -1123,13 +1124,13 @@ h1 {
 .study-session-shelf nav { display: grid; gap: 5px; }
 .study-session-page { min-width: 0; padding: 32px clamp(18px, 4vw, 52px); }
 .study-session-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 32px; }
-.study-session-heading h2 { font: 32px/1.3 Georgia, serif; margin-top: 10px; overflow-wrap: anywhere; }
+.study-session-heading h2 { font: 32px/1.3 var(--serif); margin-top: 10px; overflow-wrap: anywhere; }
 .study-session-heading > button { flex-shrink: 0; }
 .study-session-empty { padding: 60px 0; max-width: 530px; margin: auto; }
-.study-session-empty h2, .study-session-empty h3 { font: 28px/1.4 Georgia, serif; }
+.study-session-empty h2, .study-session-empty h3 { font: 28px/1.4 var(--serif); }
 .study-session-empty p { font-size: 13px; color: var(--muted); line-height: 1.9; margin-top: 12px; }
 .study-response + .study-response { border-top: 1px solid var(--line); margin-top: 40px; padding-top: 32px; }
-.study-response > h3 { font: 25px/1.4 Georgia, serif; margin-bottom: 24px; overflow-wrap: anywhere; }
+.study-response > h3 { font: 25px/1.4 var(--serif); margin-bottom: 24px; overflow-wrap: anywhere; }
 .study-prompt { border-left: 2px solid var(--accent); padding: 8px 16px; color: var(--muted); margin-bottom: 24px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .study-blocks { display: grid; gap: 24px; }
 .study-blocks .nerd-prose { padding: 0; min-height: 0; }
