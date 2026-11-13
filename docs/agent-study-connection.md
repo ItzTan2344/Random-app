@@ -33,7 +33,7 @@ If your provider uses TOML or another format, use `node` as its command and the 
 
 ## Try a lesson
 
-> Use Prototype's study tools to create a session about TCP congestion control. Give me a complete visual lesson: brief explanations, a Mermaid flow diagram, a short quiz, and a self-contained interactive simulation. Render everything together. Avoid a long wall of text. Save it in Nerd room and tell me its title.
+> Use Prototype's study tools to create a session about TCP congestion control. Follow my teaching instructions, one teaching turn at a time. Choose diagrams or interactions only where they help me understand the concept; plain Markdown is fine otherwise. Save it in Nerd room and tell me its title.
 
 Then:
 
@@ -51,7 +51,7 @@ You can also create an empty session in the app and tell the agent its title. Th
 | --- | --- |
 | `study_list_sessions` | Find sessions and current revisions |
 | `study_get_session` | Read the full saved document |
-| `study_create_session` | Create a titled session and optional first response |
+| `study_create_session` | Create an empty titled session |
 | `study_append_response` | Append a complete response |
 | `study_update_response` | Replace a response by its existing ID |
 | `study_undo` | Restore the previous document version |
@@ -71,14 +71,70 @@ Response shape:
     { "id": "intro", "type": "markdown", "body": "Acceleration changes velocity." },
     {
       "id": "question", "type": "quiz", "question": "What changes?",
-      "choices": ["Velocity", "Mass"], "answer": 0,
+      "choices": ["Velocity", "Mass", "Elapsed time", "Frame of reference"], "answer": 0,
       "explanation": "Acceleration is the change in velocity over time."
     }
   ]
 }
 ```
 
-All six block types appear in `mcp/example-response.json`. Tool schemas expose every field. IDs are stable strings, unique within their parent. Correct quiz answers use zero-based indices. Slider blocks are bounded controls for self-checks; use HTML for controls linked to a graph or simulation. Quiz choices, reveal states, and slider values persist locally; changing the block definition resets its state. Custom HTML runtime state resets when the visual is recreated.
+All six block types appear in `mcp/example-response.json` as a renderer capability fixture, not a template requiring all six in a lesson. Tool schemas expose every field. IDs are stable strings, unique within their parent. Correct quiz answers use zero-based indices. Slider blocks are bounded controls for self-checks; use HTML for controls linked to a graph or simulation. Quiz choices, reveal states, and slider values persist locally; changing the block definition resets its state. Custom HTML runtime state resets when the visual is recreated.
+
+## Choosing blocks with a purpose
+
+The MCP initialization instructions and tool descriptions carry these rules to connected agents. Follow the user's teaching instructions and requested pace. A complete response is the current teaching turn, not necessarily the whole lesson. There is no required mix or quota of block types.
+
+| Block | Use when | Avoid |
+| --- | --- | --- |
+| Markdown | Prose, definitions, formulas, worked examples, lists, small comparison tables | Long prose when spatial or dynamic behavior is the actual obstacle |
+| Diagram | Relationships, branches, sequence, or structure are easier to see | A flowchart restating one fact or an unreadable graph of the whole course |
+| HTML | Changing inputs, stepping through a process, or a custom visual reveals something useful | Decorative cards, a duplicate explanation, or rebuilding native quizzes |
+| Quiz | A knowledge check or prediction has one correct answer | Preference questions, ambiguous answers, or questions the surrounding material immediately answers |
+| Reveal | Optional hints, extra derivation, or an extension | Hiding prerequisites or essential instructions |
+| Slider | A standalone self-rating with meaningful endpoints | Pretending it updates a separate chart or sends its value to the agent |
+
+Before adding a visual, identify what the learner should notice and why prose or a native block would be insufficient. Do not suppress a useful diagram or simulation just to minimize blocks. Reuse or revise an existing visual when it already supports the next step; a new concept may justify another. Omit visuals for a definition or vocabulary question that a short example resolves.
+
+Examples of proportionate choices:
+
+- “What does acceleration mean?”: Markdown with a concrete example; no diagram or widget required.
+- “How do retransmissions move through sender and receiver?”: a short Mermaid sequence diagram with the important messages labelled.
+- “Why does doubling time quadruple distance?”: an HTML input that changes time and shows distance at fixed acceleration, with units and the starting-from-rest assumption. Explain what to change and observe.
+- “How confident are you?”: a native slider if a self-rating is useful; do not add one to every turn.
+
+### Text emphasis and color
+
+Use the existing three colors as consistent study signposts. The shades adapt to the app theme; agents choose Markdown formatting, not custom colors.
+
+- **Bold / purple:** a key concept being introduced, the term being defined, or a short takeaway worth finding during review. Mark the term or essential phrase, not its entire definition.
+- *Italics / amber:* a consequential condition, caveat, or the few words that distinguish two cases. Do not italicize incidental asides.
+- `Inline code / teal`: literal code, commands, paths, and identifiers. General technical vocabulary belongs in normal prose or bold when it is the concept being taught. Links also render teal; do not create links just to color text.
+
+Keep most prose plain. A substantive explanation should have a few useful signposts; a short transition or simple question may need none. Usually one or two short marked phrases per paragraph are enough, as a guide rather than a quota. Do not force all three colors into a turn, mark every bullet, recolor repeated mentions, highlight whole sentences, or nest emphasis styles. Use headings for structure instead of bolding whole lines.
+
+For example: “**Present value** expresses a future cash flow in today's money. Discount it using a rate *for the same time period*.” Use code styling for an actual identifier such as `discountRate`, not for “cash flow.”
+
+Keep quiz choices visually even; emphasis must not hint at the correct answer. Apply the same guidance to reveal bodies and quiz feedback. Before saving, scan just the marked phrases: do they identify the main concepts and meaningful qualifications, or compete for attention? Remove redundant emphasis; if a dense explanation has no signposts, mark its central concept. The explanation must still make sense without color.
+
+#### Formulas and worked examples
+
+Write math in LaTeX, with symbols and units explained in nearby prose. Emphasize a short consequential assumption or applicability condition in amber beside the formula. Keep equations in normal math styling: do not color each symbol, add LaTeX color commands, or use inline code for mathematical notation.
+
+For example, introduce **compound growth** once, then write: “Use $A = P(1 + r)^n$ *when the rate per period is constant*. Here $P$ is the starting amount, $r$ is the rate per period, and $n$ is the number of periods.” Explain that the rate and period count must use the same interval. With $P = 100$, $r = 0.05$, and $n = 2$, show $A = 100(1.05)^2 = 110.25$ plainly, then interpret it: the amount after two periods is 110.25 in the same currency units as the starting amount.
+
+In a worked solution, emphasize a decisive operation or interpretation only when it helps explain why that step matters. Leave routine substitutions and arithmetic plain; do not highlight every numbered step or repeat the same marked term throughout. Keep notation consistent and present the final result with units and meaning, without bolding the whole equation. These rules supplement the normal emphasis guidance, not an extra highlight quota. Explain why the method applies; emphasis must not replace reasoning or leak a quiz answer.
+
+### Correctness and pacing checks
+
+Use raw Mermaid source in a diagram block, without Markdown fences. Keep node labels short, quote labels containing punctuation, and check that arrows express the intended relationship. Prefer a small static diagram over HTML for a simple flow.
+
+Use native quiz blocks with four plausible options and exactly one correct answer, following `TEACH.md`; the schema remains more general for compatibility. Verify the zero-based answer index and keep feedback in `explanation`. Respect modes that skip quizzes. The response-shape snippet above demonstrates the wire format; it is not a full teaching turn.
+
+All blocks in a response appear together. If a prediction must come first, save only that question and wait for the learner before appending the simulation, solution, or worked example. A reveal is not a reliable gate for this. Avoid answer leaks in adjacent prose or visuals. These MCP tools do not expose learner interaction state: ask the learner to report an answer or observation when the lesson depends on it.
+
+For HTML, label controls, include units and visible results, and make controls keyboard accessible. Verify a known case and boundary inputs against the real formula, show honest scales, and state simplifying assumptions. Bound loops and animation; avoid unnecessary continuous work. Keep the widget focused on one learning goal.
+
+Before saving, check each block's contribution, readability, numerical correctness, and sandbox compatibility. Saving confirms persistence, not successful Mermaid rendering or working HTML. Report only checks actually performed. If a visual fails, simplify it or use a clear text example; do not turn the lesson into a debugging session.
 
 ## HTML artifacts
 

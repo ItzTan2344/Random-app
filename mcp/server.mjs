@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { tools } from './tools.mjs';
+import { tools, studyInstructions } from './tools.mjs';
 
 const index = process.argv.indexOf('--connection');
 const connectionPath = index >= 0 ? process.argv[index + 1] : process.env.PROTOTYPE_STUDY_CONNECTION;
@@ -15,7 +15,7 @@ if (!connectionPath) {
 const clientId = randomUUID();
 const server = new Server({ name: 'prototype-study', version: '1.0.0' }, {
   capabilities: { tools: {} },
-  instructions: 'Use Nerd room as the user\'s visual study workspace. Create or find a session, then write complete responses with concise prose and meaningful diagrams/interactions. Everything renders at once. For custom simulations use self-contained HTML blocks with inline styles/scripts; no network or desktop access. Use stable response/block IDs, read before editing, and handle conflicts by rereading. Prompts and model execution remain in this agent client. Do not claim the app has rendered a response until its save succeeds.',
+  instructions: studyInstructions,
 });
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
 async function send(operation, args) {

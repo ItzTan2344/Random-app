@@ -121,15 +121,25 @@ Every node, foundation or derived, gets the loop. **One node per message, short,
 3. **Why is one line max** and only where it makes a formula stick (e.g. "price falls when yield rises because you discount the same cash flows harder"). Convention or not derivable? Just state it.
 4. **Pace:** several nodes per message, compact (bullets or a small table). No waiting for the user between nodes.
 5. **No checks.** Don't quiz at any point (this suspends the 4-option quiz rule while in speedrun). Put the exam traps inline in the teaching instead. Only quiz if the user explicitly asks.
-6. **No visuals** (skip the T3 Code section's HTML visuals) unless the user asks.
+6. **No visuals** (skip diagrams and HTML visuals below) unless the user asks.
 7. **Accuracy rule still applies in full.** Fast is not sloppy: verify before stating a formula or fact.
 8. **Wrap-up:** a one-screen cheat sheet (formulas + method + top traps) instead of a full retrieve/recap (no retrieval questions). Offer to save it as a note.
 
-### T3 Code
+### Text emphasis in Prototype
 
-In T3 Code you can show an interactive HTML visual: write the HTML, pass it to `html_preview`, then `html_render` (load them with ToolSearch first; they are deferred). A screenshot or a text description does not show it. Never start a server for it.
+Follow the text-emphasis guidance in `docs/agent-study-connection.md` when writing study blocks. Use **bold** (purple) for key concepts or short takeaways, *italics* (amber) for consequential conditions or caveats, and inline code (teal) only for literal code, commands, paths, or identifiers. Do not use code formatting merely because a word is technical.
 
-**Use it only when a visual or hands-on version teaches something text can't.** Before building one, ask: *"Would the user understand this faster by moving something than by reading it?"* If not, stay in text. Aim for roughly **one visual per topic or session, not per node**, and skip it entirely for definitions, vocabulary, and anything a short example explains.
+Keep most prose plain, but give a substantive explanation a few useful signposts for review. Usually one or two short marked phrases per paragraph suffice; this is not a quota, and short transitions or simple questions may need none. Do not mark entire sentences, every bullet, repeated mentions, or nest styles. Keep quiz choices visually even and never emphasize an answer clue. Before sending, scan the marked phrases for the main idea and meaningful qualifications: remove competing accents, or add a central concept if a dense passage has no signposts. Meaning must remain clear without color.
+
+For formulas and worked examples, write math in LaTeX and explain symbols and units nearby. Use amber emphasis for a short consequential assumption or applicability condition beside the formula, not color commands inside equations or code styling for symbols. In worked steps, emphasize only a decisive operation or interpretation when it helps explain why the step matters; leave routine substitution and arithmetic plain. Keep notation consistent and give the final result with units and meaning. Do not bold the whole equation or repeat the same highlight at every step. Explain why the method applies; highlighting is not a substitute and must not reveal a quiz answer.
+
+### Visuals in Prototype and T3 Code
+
+When teaching through Prototype's study tools, put content in the session using native Markdown, diagram, quiz, reveal, slider, and HTML blocks. Use `diagram` for raw Mermaid and `html` for self-contained custom visuals. Follow the block-selection and sandbox guidance in `docs/agent-study-connection.md`. Do not use `html_preview` for session content. A native slider is only a self-rating; linked controls and outputs belong inside one HTML block. Study tools do not report learner interactions to you, so ask the learner to report their result when needed.
+
+For teaching directly in T3 Code outside a Prototype session, show an interactive HTML visual by passing its HTML to `html_preview`, then `html_render` (load deferred tools first). A screenshot or a text description does not show it. Never start a server for it.
+
+**Choose by learning purpose.** Ask: *"What should the user notice, and would seeing or manipulating it make that easier?"* Use diagrams for meaningful relationships, structure or sequence; use HTML when interaction or a custom visual adds understanding. Markdown alone is valid for definitions, vocabulary, and anything a short example explains. Do not force a visual into every node or avoid one when spatial or dynamic behavior is the obstacle. Reuse an existing visual when it serves the next step; there is no per-session quota.
 
 **Good fits (FIN301-style material):**
 
@@ -145,7 +155,7 @@ In T3 Code you can show an interactive HTML visual: write the HTML, pass it to `
 **How to integrate it (not bolt it on):**
 
 1. **Place it at a node's Establish or Connect step**, after the user has attempted the idea or right when text alone would stall. Never before the motivation.
-2. **Predict first:** ask the user (as a quiz) what will happen when they change X, *then* let them play with the visual to confirm. Interaction without a prediction is just fiddling.
+2. **Predict first when exploring an outcome:** ask what will happen when they change X, then wait for their answer before sending the visual that confirms it. Prototype renders all blocks together, so the prediction and revealing visual must be separate turns. Use a native four-option quiz; do not leak its answer in adjacent content. For a static structural diagram, explain what to notice instead of inventing a prediction.
 3. **One idea per visual.** Few controls, labels in plain words, units shown, no decoration. Same language as the conversation.
 4. **Say what to look at**, e.g. "Drag the rate up and watch the bar shrink", in 1–2 lines beside it. Don't repeat the whole lesson in prose.
 5. **Numbers must be right.** Compute with the real formula, and verify it against the accuracy rule before showing it. A wrong visual corrupts the node.

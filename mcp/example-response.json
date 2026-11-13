@@ -3,11 +3,52 @@
   "title": "Feel the difference between speed and acceleration",
   "prompt": "Explain acceleration with something I can try, a diagram, and a quick question.",
   "blocks": [
-    { "id": "idea", "type": "markdown", "body": "## One idea\n**Velocity** describes how fast and in which direction you move. **Acceleration** describes how velocity changes.\n\nA car can move quickly with zero acceleration when its velocity stays constant." },
-    { "id": "flow", "type": "diagram", "source": "flowchart LR\n  A[Acceleration] --> B[Velocity changes]\n  B --> C[Position changes]\n  D[Time] --> B\n  D --> C" },
-    { "id": "simulation", "type": "html", "title": "Try constant acceleration", "html": "<style>body{background:#fafaf7}h2{font:26px Georgia,serif}label{display:block;margin:16px 0}input{width:100%;accent-color:#38745c}svg{width:100%;height:100px;background:#edf2ee;border-radius:12px}.values{display:flex;gap:24px}output{font-variant-numeric:tabular-nums}</style><h2>Move through time</h2><p>Starting from rest: v = at, distance = ½at².</p><label>Acceleration: <output id='av'>2</output> m/s²<input id='a' type='range' min='0' max='5' step='.5' value='2'></label><label>Time: <output id='tv'>3</output> seconds<input id='t' type='range' min='0' max='10' step='.5' value='3'></label><svg viewBox='0 0 520 100' aria-label='Position along a track'><path d='M20 70H500' stroke='#b1bfb6' stroke-width='2'/><circle id='car' cy='58' r='12' fill='#38745c'/></svg><div class='values'><span>Velocity <output id='v'></output> m/s</span><span>Distance <output id='d'></output> m</span></div><script>const a=document.getElementById('a'),t=document.getElementById('t');function update(){let av=+a.value,tv=+t.value;document.getElementById('av').value=av;document.getElementById('tv').value=tv;document.getElementById('v').value=(av*tv).toFixed(1);document.getElementById('d').value=(.5*av*tv*tv).toFixed(1);document.getElementById('car').setAttribute('cx',20+480*(.5*av*tv*tv)/250)}a.oninput=t.oninput=update;update();document.body.dataset.booted='true';</script>" },
-    { "id": "check", "type": "quiz", "question": "You double the elapsed time with the same acceleration, starting from rest. What happens to the distance?", "choices": ["It doubles", "It quadruples", "It stays the same"], "answer": 1, "explanation": "Distance depends on **time squared**: ½a(2t)² = 4 × ½at²." },
-    { "id": "confidence", "type": "slider", "label": "How clear does this feel?", "min": 1, "max": 5, "step": 1, "value": 3, "minLabel": "Still fuzzy", "maxLabel": "I could explain it", "description": "A small check-in for yourself." },
-    { "id": "extra", "type": "reveal", "label": "What about turning a corner?", "body": "Velocity includes direction. Turning changes velocity, so you can accelerate while your speed stays constant." }
+    {
+      "id": "idea",
+      "type": "markdown",
+      "body": "## One idea\n**Velocity** describes how fast and in which direction you move. **Acceleration** describes how velocity changes.\n\nA car can move quickly with zero acceleration when its velocity stays constant."
+    },
+    {
+      "id": "flow",
+      "type": "diagram",
+      "source": "flowchart LR\n  A[\"Acceleration over time\"] -->|changes| B[Velocity]\n  B -->|accumulates over time into| C[Displacement]"
+    },
+    {
+      "id": "simulation",
+      "type": "html",
+      "title": "Try constant acceleration",
+      "html": "<style>body{background:#fafaf7}h2{font:26px Georgia,serif}label{display:block;margin:16px 0}input{width:100%;accent-color:#38745c}svg{width:100%;height:100px;background:#edf2ee;border-radius:12px}.values{display:flex;gap:24px}output{font-variant-numeric:tabular-nums}</style><h2>Move through time</h2><p>Starting from rest: v = at, distance = ½at².</p><p>Hold acceleration fixed and double time; compare the distance. The track uses a fixed 0?250 m scale.</p><label>Acceleration: <output id='av'>2</output> m/s²<input id='a' type='range' min='0' max='5' step='.5' value='2'></label><label>Time: <output id='tv'>3</output> seconds<input id='t' type='range' min='0' max='10' step='.5' value='3'></label><svg viewBox='0 0 520 100' aria-label='Position along a track'><path d='M20 70H500' stroke='#b1bfb6' stroke-width='2'/><circle id='car' cy='58' r='12' fill='#38745c'/></svg><div class='values'><span>Velocity <output id='v'></output> m/s</span><span>Distance <output id='d'></output> m</span></div><script>const a=document.getElementById('a'),t=document.getElementById('t');function update(){let av=+a.value,tv=+t.value;document.getElementById('av').value=av;document.getElementById('tv').value=tv;document.getElementById('v').value=(av*tv).toFixed(1);document.getElementById('d').value=(.5*av*tv*tv).toFixed(1);document.getElementById('car').setAttribute('cx',20+480*(.5*av*tv*tv)/250)}a.oninput=t.oninput=update;update();document.body.dataset.booted='true';</script>"
+    },
+    {
+      "id": "check",
+      "type": "quiz",
+      "question": "You double the elapsed time with the same acceleration, starting from rest. What happens to the distance?",
+      "choices": [
+        "It doubles",
+        "It quadruples",
+        "It stays the same",
+        "It increases eightfold"
+      ],
+      "answer": 1,
+      "explanation": "Distance depends on **time squared**: ½a(2t)² = 4 × ½at²."
+    },
+    {
+      "id": "confidence",
+      "type": "slider",
+      "label": "How clear does this feel?",
+      "min": 1,
+      "max": 5,
+      "step": 1,
+      "value": 3,
+      "minLabel": "Still fuzzy",
+      "maxLabel": "I could explain it",
+      "description": "A small check-in for yourself."
+    },
+    {
+      "id": "extra",
+      "type": "reveal",
+      "label": "What about turning a corner?",
+      "body": "Velocity includes direction. Turning changes velocity, so you can accelerate while your speed stays constant."
+    }
   ]
 }
