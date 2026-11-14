@@ -49,3 +49,12 @@ test("HTML gets scripts-only sandbox and a restrictive CSP before agent markup",
   expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
   expect(frame.getAttribute("src")).toMatch(/^http:\/\/study-artifact.localhost\//);
 });
+
+test("blue supporting phrases render without changing code, math or links", () => {
+  const { container } = render(<StudyBlockView block={{ id: "blue", type: "markdown", body: 'A ==supporting idea== and ==example detail==. `==literal==` [==link==](https://example.com) $x == y$ and ==unfinished' }} onStateChange={() => {}} />);
+  expect(Array.from(container.querySelectorAll("mark"), node => node.textContent)).toEqual(["supporting idea", "example detail"]);
+  expect(container.querySelector("code")?.textContent).toBe("==literal==");
+  expect(container.querySelector("a")?.textContent).toBe("==link==");
+  expect(container.querySelector(".katex")).toBeTruthy();
+  expect(container.textContent).toContain("==unfinished");
+});

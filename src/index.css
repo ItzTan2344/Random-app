@@ -1123,15 +1123,19 @@ h1 {
 .nerd-room-sessions > .nerd-shelf { display: none; }
 .study-workspace { min-width: 0; }
 .study-workspace {
+  --study-support: #4c7097;
   --study-keyword: #7950a3;
   --study-code: #087589;
   --study-emphasis: #946015;
 }
 :root[data-theme="dark"] .study-workspace {
+  --study-support: #9db9d8;
   --study-keyword: #d6a2f0;
   --study-code: #63cde0;
   --study-emphasis: #e8bd76;
 }
+.nerd-prose mark { color: var(--study-support, #4c7097); background: transparent; }
+:root[data-theme="dark"] .nerd-prose mark { color: var(--study-support, #9db9d8); }
 .study-workspace .nerd-prose strong { color: var(--study-keyword); font-weight: 650; }
 .study-workspace .nerd-prose em { color: var(--study-emphasis); }
 .study-workspace .nerd-prose :not(pre) > code {

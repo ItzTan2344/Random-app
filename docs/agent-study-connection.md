@@ -104,13 +104,14 @@ Examples of proportionate choices:
 
 ### Text emphasis and color
 
-Use the existing three colors as consistent study signposts. The shades adapt to the app theme; agents choose Markdown formatting, not custom colors.
+Use the four colors as consistent study signposts. The shades adapt to the app theme; agents choose Markdown formatting, not custom colors.
 
 - **Bold / purple:** a key concept being introduced, the term being defined, or a short takeaway worth finding during review. Mark the term or essential phrase, not its entire definition.
 - *Italics / amber:* a consequential condition, caveat, or the few words that distinguish two cases. Do not italicize incidental asides.
+- ==Supporting phrase== / muted blue: a useful supporting idea, example detail, or explanatory connection with less visual weight than a key concept. Use `==short phrase==`; keep it on one line without nested formatting. Prefer this gentler accent for secondary signposts; reserve purple and amber for their specific roles.
 - `Inline code / teal`: literal code, commands, paths, and identifiers. General technical vocabulary belongs in normal prose or bold when it is the concept being taught. Links also render teal; do not create links just to color text.
 
-Keep most prose plain. A substantive explanation should have a few useful signposts; a short transition or simple question may need none. Usually one or two short marked phrases per paragraph are enough, as a guide rather than a quota. Do not force all three colors into a turn, mark every bullet, recolor repeated mentions, highlight whole sentences, or nest emphasis styles. Use headings for structure instead of bolding whole lines.
+Keep most prose plain. A substantive explanation should have a few useful signposts; a short transition or simple question may need none. Usually one or two short marked phrases per paragraph are enough, as a guide rather than a quota. Do not force all four colors into a turn, mark every bullet, recolor repeated mentions, highlight whole sentences, or nest emphasis styles. Use headings for structure instead of bolding whole lines.
 
 For example: “**Present value** expresses a future cash flow in today's money. Discount it using a rate *for the same time period*.” Use code styling for an actual identifier such as `discountRate`, not for “cash flow.”
 
