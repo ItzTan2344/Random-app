@@ -5,17 +5,27 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 
+let mermaidReady: Promise<typeof import("mermaid").default> | undefined;
+const loadMermaid = () => mermaidReady ??= import("mermaid").then(({ default: mermaid }) => {
+  mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "dark", suppressErrorRendering: true });
+  return mermaid;
+});
+// ponytail: unbounded, fine for a personal notebook; cap it if sources ever number in the thousands.
+const svgCache = new Map<string, string>(); // source -> rendered SVG, so revisits draw instantly
+
 export function Diagram({ source }: { source: string }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const [svg, setSvg] = useState("");
+  const [svg, setSvg] = useState(() => svgCache.get(source) ?? "");
   const [error, setError] = useState("");
   useEffect(() => {
     let cancelled = false;
-    setSvg("");
+    const cached = svgCache.get(source);
+    setSvg(cached ?? "");
     setError("");
-    import("mermaid").then(async ({ default: mermaid }) => {
-      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "dark", suppressErrorRendering: true });
+    if (cached) return;
+    loadMermaid().then(async mermaid => {
       const result = await mermaid.render(`diagram-${id}`, source);
+      svgCache.set(source, result.svg);
       if (!cancelled) setSvg(result.svg);
     }).catch(() => { if (!cancelled) setError("Couldn't render this diagram. Check the Mermaid syntax in Write mode."); });
     return () => { cancelled = true; };
@@ -47,15 +57,6 @@ function wikiLinks() {
   };
 }
 
-// Memoized: parsing Markdown and KaTeX is the slow part, so skip it when the text is unchanged.
-export const NotePreview = memo(function NotePreview({ body, openNote }: { body: string; openNote: (title: string) => void }) {
-  return <div className="nerd-prose"><Markdown remarkPlugins={[remarkGfm, remarkMath, wikiLinks, blueHighlights]} rehypePlugins={[[rehypeKatex, { strict: false, trust: false }]]} components={{
-    a: ({ href, children }) => href?.startsWith("#note=") ? <button className="nerd-wikilink" onClick={() => openNote(decodeURIComponent(href.slice(6)))}>{children}</button> : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
-    img: ({ alt }) => <span>[Image blocked for privacy: {alt || "external image"}]</span>,
-    pre: ({ children, node }) => node?.children.some(child => child.type === "element" && child.tagName === "code" && Array.isArray(child.properties.className) && child.properties.className.includes("language-mermaid")) ? <div>{children}</div> : <pre>{children}</pre>,
-    code: ({ className, children }) => className === "language-mermaid" ? <Diagram source={String(children).trim()} /> : <code className={className}>{children}</code>,
-  }}>{body || "*This page is waiting for an idea.*"}</Markdown></div>;
-});
 // Blue supporting emphasis uses text nodes only; code, math and links stay literal.
 function blueHighlights() {
   type Node = { type: string; value?: string; children?: Node[]; data?: { hName: string } };
@@ -80,3 +81,12 @@ function blueHighlights() {
   };
 }
 
+// Memoized: parsing Markdown and KaTeX is the slow part, so skip it when the text is unchanged.
+export const NotePreview = memo(function NotePreview({ body, openNote }: { body: string; openNote: (title: string) => void }) {
+  return <div className="nerd-prose"><Markdown remarkPlugins={[remarkGfm, remarkMath, wikiLinks, blueHighlights]} rehypePlugins={[[rehypeKatex, { strict: false, trust: false }]]} components={{
+    a: ({ href, children }) => href?.startsWith("#note=") ? <button className="nerd-wikilink" onClick={() => openNote(decodeURIComponent(href.slice(6)))}>{children}</button> : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+    img: ({ alt }) => <span>[Image blocked for privacy: {alt || "external image"}]</span>,
+    pre: ({ children, node }) => node?.children.some(child => child.type === "element" && child.tagName === "code" && Array.isArray(child.properties.className) && child.properties.className.includes("language-mermaid")) ? <div>{children}</div> : <pre>{children}</pre>,
+    code: ({ className, children }) => className === "language-mermaid" ? <Diagram source={String(children).trim()} /> : <code className={className}>{children}</code>,
+  }}>{body || "*This page is waiting for an idea.*"}</Markdown></div>;
+});

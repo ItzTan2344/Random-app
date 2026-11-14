@@ -11,6 +11,7 @@ const KEY = "nerd_room_notes_v1";
 const VIEWS = ["write", "preview", "board", "sessions"] as const;
 type View = (typeof VIEWS)[number];
 let noteWrites = Promise.resolve();
+let queuedNotes: string | null = null; // latest unsaved notes JSON; keystrokes during a write collapse into one follow-up write
 const welcome = (): Note => ({ id: crypto.randomUUID(), title: "Welcome to Nerd room", body: "# A little room to understand\n\nA notebook for things you're learning. Write freely, connect ideas, and sketch when words aren't enough.\n\n## Make yourself at home\n\n- Create a note for each topic\n- Connect ideas with [[linked notes]]\n- Use **bold**, *italics*, lists, and fenced code blocks\n- Switch to **Preview** to read your notes\n- Open **Sketch board** for handwritten work\n\n## Draw with text\n\nUse a fenced `mermaid` block to turn an idea into a diagram:\n\n```mermaid\nflowchart LR\n  Question --> Explore\n  Explore --> Understand\n  Understand --> Question\n```\n\n> Tutor connections are coming later. For now, this space is yours.\n" });
 
 export function NerdRoom() {
@@ -38,7 +39,14 @@ export function NerdRoom() {
     setStatus("Saving…");
     const version = ++revision.current;
     // Enqueue immediately so switching workspaces cannot discard a pending debounce.
-    noteWrites = noteWrites.catch(() => {}).then(() => setKv(KEY, JSON.stringify(next))).then(() => {
+    const idle = queuedNotes === null;
+    queuedNotes = JSON.stringify(next);
+    // Enqueue a flush only when none is pending; it always writes the newest text, so fast typing doesn't queue a write per key.
+    if (idle) noteWrites = noteWrites.catch(() => {}).then(async () => {
+      try { while (queuedNotes !== null) { const raw = queuedNotes; await setKv(KEY, raw); if (queuedNotes === raw) queuedNotes = null; } }
+      catch (e) { queuedNotes = null; throw e; }
+    });
+    noteWrites = noteWrites.then(() => {
       if (version === revision.current) { setStatus("Saved locally"); setError(""); }
     }).catch(e => { setStatus("Not saved"); setError(`Could not save notes: ${e}`); });
   }

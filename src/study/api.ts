@@ -15,6 +15,7 @@ export const studyApi = {
   get: (sessionId: string) => studyRequest<StudySession>("study_get_session", { sessionId }),
   workspace: (sessionId: string) => studyRequest<{ session: StudySession; interactions: Interaction[] }>("study_get_workspace", { sessionId }),
   create: (title: string) => studyRequest<StudySession>("study_create_session", { title, requestId: crypto.randomUUID() }),
+  rename: (sessionId: string, title: string) => studyRequest<StudySession>("study_rename_session", { sessionId, title }),
   remove: (sessionId: string) => studyRequest("study_delete_session", { sessionId }),
   undo: (session: StudySession) => studyRequest<StudySession>("study_undo", { sessionId: session.id, expectedRevision: session.revision, requestId: crypto.randomUUID() }),
   interactions: (sessionId: string) => studyRequest<Interaction[]>("study_get_interactions", { sessionId }),

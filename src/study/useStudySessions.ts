@@ -11,6 +11,8 @@ const notifyDrafts = () => { for (const listener of draftListeners) listener(); 
 const subscribeDrafts = (listener: () => void) => { draftListeners.add(listener); return () => { draftListeners.delete(listener); }; };
 const draftError = () => [...drafts.values()].find(d => d.error)?.error || "";
 const keyFor = (sid: string, rid: string, bid: string) => JSON.stringify([sid, rid, bid]);
+// Last loaded copy of each session: switching back shows it at once while the fresh load runs.
+const seen = new Map<string, { session: StudySession; interactions: Interaction[] }>();
 const sameDefinition = (a: StudyBlock, b: StudyBlock) => JSON.stringify(a) === JSON.stringify(b);
 
 export function useStudySessions() {
@@ -31,7 +33,8 @@ export function useStudySessions() {
     if (selectedRef.current === sid) return;
     selectedRef.current = sid;
     generation.current++;
-    setSelected(sid); setSession(undefined); setInteractions([]);
+    const cached = seen.get(sid);
+    setSelected(sid); setSession(cached?.session); setInteractions(cached?.interactions ?? []);
     localStorage.setItem("study-selected-session", sid);
   }, []);
   const load = useCallback(async (sid: string) => {
@@ -48,6 +51,7 @@ export function useStudySessions() {
         const index = merged.findIndex(i => i.responseId === draft.responseId && i.blockId === draft.blockId);
         if (index < 0) merged.push(draft); else merged[index] = draft;
       }
+      seen.set(sid, { session: next.session, interactions: merged });
       setSession(next.session); setInteractions(merged);
     } catch (e) { if (active.current && version === generation.current) setError(errorMessage(e)); }
     finally { if (active.current && version === generation.current) setLoading(false); }
@@ -107,9 +111,15 @@ export function useStudySessions() {
   }, [load, refreshList, saveDraft]);
   const remove = useCallback(async (sid: string) => {
     await studyApi.remove(sid);
+    seen.delete(sid);
     for (const [key, draft] of drafts) if (draft.sessionId === sid) drafts.delete(key);
     notifyDrafts();
     await refreshList();
   }, [refreshList]);
-  return { sessions, session, interactions, selected, select, loading, error: error || interactionError, setError, setInteraction, retry, refreshList, remove };
+  const rename = useCallback(async (sid: string, title: string) => {
+    const next = await studyApi.rename(sid, title);
+    if (selectedRef.current === sid) setSession(s => s && { ...s, title: next.title });
+    await refreshList();
+  }, [refreshList]);
+  return { sessions, session, interactions, selected, select, loading, error: error || interactionError, setError, setInteraction, retry, refreshList, remove, rename };
 }

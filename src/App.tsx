@@ -10,6 +10,9 @@ import { db, getKv, type Task } from "./db";
 import { FocusTimer } from "./FocusTimer";
 
 // Separate chunks keep the study SDK out of the other workspaces.
+// Warm them (and Mermaid) once the app is idle, so first visits don't wait on a chunk load.
+const warm = () => { for (const load of [() => import("./Settings"), () => import("./Tasks"), () => import("./Calendar"), () => import("./Money"), () => import("./NerdRoom"), () => import("mermaid")]) void load().catch(() => {}); };
+if (typeof window !== "undefined") ("requestIdleCallback" in window ? requestIdleCallback(warm, { timeout: 3000 }) : setTimeout(warm, 1500));
 const VIEWS = {
   settings: lazy(() =>
     import("./Settings").then((m) => ({ default: m.Settings })),

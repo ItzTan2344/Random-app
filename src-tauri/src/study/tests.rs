@@ -195,3 +195,14 @@ fn deletes_session_with_history_and_interactions() {
     assert_eq!(store.dispatch("study_list_sessions", json!({})).unwrap(), json!([]));
     assert_eq!(store.dispatch("study_delete_session", json!({"sessionId":sid})).unwrap_err().code, "not_found");
 }
+
+#[test]
+fn renames_session_without_bumping_revision() {
+    let mut store = Store::open_memory().unwrap();
+    let sid = create(&mut store)["id"].as_str().unwrap().to_string();
+    let renamed = store.dispatch("study_rename_session", json!({"sessionId":sid,"title":"New name"})).unwrap();
+    assert_eq!(renamed["title"], "New name");
+    assert_eq!(renamed["revision"], 0);
+    assert_eq!(store.dispatch("study_rename_session", json!({"sessionId":sid,"title":""})).unwrap_err().code, "validation");
+    assert_eq!(store.dispatch("study_rename_session", json!({"sessionId":"missing","title":"x"})).unwrap_err().code, "not_found");
+}

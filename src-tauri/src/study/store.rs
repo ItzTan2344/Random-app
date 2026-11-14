@@ -73,6 +73,15 @@ impl Store {
                 tx.commit()?;
                 Ok(json!({"deleted":true}))
             }
+            "study_rename_session" => {
+                let sid = id(&args, "sessionId")?;
+                let title = text(&args, "title", 500, false)?;
+                // Title only: no revision bump, so agents' expectedRevision stays valid.
+                if self.connection.execute("UPDATE study_sessions SET document=json_set(document,'$.title',?2) WHERE id=?1", params![sid, title])? == 0 {
+                    return Err(StudyError::new("not_found", "Session not found"));
+                }
+                load(&self.connection, sid)
+            }
             "study_create_session"
             | "study_append_response"
             | "study_update_response"
