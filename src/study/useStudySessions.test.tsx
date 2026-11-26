@@ -60,7 +60,7 @@ test("failed interaction drafts and their retry message survive remount", async 
   expect(second.result.current.interactions[0].value).toBe(1);
   expect(second.result.current.error).toContain("offline disk");
   mock.setInteraction.mockResolvedValue({ saved: true });
-  act(() => second.result.current.retry());
+  await act(async () => { await second.result.current.retry(); });
   await waitFor(() => expect(second.result.current.error).toBe(""));
 });
 test("restoring a selected session waits for event subscription before reading", async () => {
@@ -71,4 +71,31 @@ test("restoring a selected session waits for event subscription before reading",
   expect(mock.workspace).not.toHaveBeenCalled();
   await act(async () => { subscribed(() => {}); });
   await waitFor(() => expect(result.current.session?.id).toBe("s1"));
+});
+test("retry reconnects a failed study subscription and opens the selected session", async () => {
+  setup();
+  mock.subscribe.mockRejectedValueOnce(Error("subscription offline"));
+  const { result } = renderHook(useStudySessions);
+  await waitFor(() => expect(result.current.error).toContain("subscription offline"));
+  await act(async () => { await result.current.retry(); });
+  await waitFor(() => expect(result.current.session?.id).toBe("s1"));
+  expect(mock.subscribe).toHaveBeenCalledTimes(2);
+});
+test("a workspace read started before a save completes cannot hide the committed interaction", async () => {
+  setup();
+  const definition = session(0).responses[0].blocks[0];
+  const interaction = { responseId: "r1", blockId: "b1", definition, value: 1 };
+  let commit!: () => void;
+  mock.setInteraction.mockImplementationOnce(() => new Promise<void>(resolve => { commit = resolve; }));
+  const { result } = renderHook(useStudySessions);
+  await waitFor(() => expect(result.current.session?.revision).toBe(0));
+  act(() => result.current.setInteraction("r1", definition, 1));
+  await waitFor(() => expect(mock.setInteraction).toHaveBeenCalled());
+  let stale!: (v: unknown) => void;
+  mock.workspace.mockImplementationOnce(() => new Promise(resolve => { stale = resolve; }));
+  act(() => mock.listener({ sessionId: "s1", revision: 1 }));
+  await act(async () => { commit(); });
+  mock.workspace.mockResolvedValue({ session: session(1), interactions: [interaction] });
+  await act(async () => { stale({ session: session(1), interactions: [] }); });
+  expect(result.current.interactions).toEqual([interaction]);
 });

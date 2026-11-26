@@ -8,6 +8,7 @@ import { Icon } from "./components/Icon";
 import { recall, remember } from "./ui";
 import { db, getKv, type Task } from "./db";
 import { FocusTimer } from "./FocusTimer";
+import { setAppearance, useAppearance } from "./appearance";
 
 // Separate chunks keep the study SDK out of the other workspaces.
 // Warm them (and Mermaid) once the app is idle, so first visits don't wait on a chunk load.
@@ -27,42 +28,12 @@ const VIEWS = {
   ),
 };
 type Section = keyof typeof VIEWS;
-const SECTIONS: {
-  value: Section;
-  label: string;
-  description: string;
-  eyebrow: string;
-}[] = [
-  {
-    value: "tasks",
-    label: "Tasks",
-    description: "A little structure. A little more headspace.",
-    eyebrow: "MAKE ROOM FOR WHAT MATTERS",
-  },
-  {
-    value: "calendar",
-    label: "Calendar",
-    description: "See what’s ahead. Make space for your day.",
-    eyebrow: "YOUR TIME, THOUGHTFULLY PLANNED",
-  },
-  {
-    value: "money",
-    label: "Money",
-    description: "A clearer picture of what comes in and goes out.",
-    eyebrow: "THE EVERYDAY NUMBERS",
-  },
-  {
-    value: "whiteboard",
-    label: "Nerd room",
-    description: "Write, connect, and make room to understand.",
-    eyebrow: "THINK FREELY",
-  },
-  {
-    value: "settings",
-    label: "Settings",
-    description: "A space that feels like you.",
-    eyebrow: "THE FINISHING TOUCHES",
-  },
+const SECTIONS: { value: Section; label: string }[] = [
+  { value: "tasks", label: "Tasks" },
+  { value: "calendar", label: "Calendar" },
+  { value: "money", label: "Money" },
+  { value: "whiteboard", label: "Nerd room" },
+  { value: "settings", label: "Settings" },
 ];
 const COMMANDS: CommandItem[] = SECTIONS.map((s, i) => ({
   id: s.value,
@@ -77,6 +48,11 @@ const COMMANDS: CommandItem[] = SECTIONS.map((s, i) => ({
           : undefined,
   shortcut: ["Alt", String(i + 1)],
 }));
+const ACTIONS: CommandItem[] = [
+  { id: "action:new-task", label: "New task", keywords: "add todo capture" },
+  { id: "action:new-note", label: "New note", keywords: "write notebook nerd room" },
+  { id: "action:theme", label: "Toggle light / dark mode", keywords: "theme appearance dark light" },
+];
 
 export default function App() {
   const [section, setSection] = useState<Section>(() => {
@@ -87,6 +63,7 @@ export default function App() {
   const [palette, setPalette] = useState(false);
   const [found, setFound] = useState<CommandItem[]>([]); // open tasks and notes, searchable from the palette
   const [visit, setVisit] = useState(0); // bumped to reopen a workspace on a picked note
+  const appearance = useAppearance();
   useEffect(() => {
     if (!palette) return;
     // The palette's own autoFocus only fires when it mounts (closed), so focus the box on open.
@@ -159,23 +136,15 @@ export default function App() {
               >
                 <Icon name={s.value} />
                 <span>{s.label}</span>
-                <kbd aria-hidden="true">{i + 1}</kbd>
+                <kbd aria-hidden="true">Alt {i + 1}</kbd>
               </button>
             ))}
           </nav>
           <FocusTimer />
-          <div className="sidebar-footer">
-            <span className="profile-mark">P</span>
-            <div>
-              Personal workspace<span>Make it your own.</span>
-            </div>
-          </div>
         </aside>
         <div className="workspace-shell">
           <header className="topbar">
-            <div className="breadcrumb">
-              Workspace <span>/</span> <strong>{current.label}</strong>
-            </div>
+            <h1>{current.label}</h1>
             <time dateTime={date.toLocaleDateString("en-CA")}>
               {date.toLocaleDateString(undefined, {
                 weekday: "short",
@@ -189,20 +158,6 @@ export default function App() {
             tabIndex={-1}
             className={`workspace workspace-${section}`}
           >
-            <div className="page-heading">
-              <div>
-                <p className="eyebrow">{current.eyebrow}</p>
-                <h1>
-                  {section === "tasks"
-                    ? "A little progress, every day."
-                    : current.label}
-                </h1>
-                <p className="page-description">{current.description}</p>
-              </div>
-              <span className="page-symbol">
-                <Icon name={section} size={30} />
-              </span>
-            </div>
             <Suspense
               fallback={
                 <div role="status" className="loading-state">
@@ -217,11 +172,21 @@ export default function App() {
         <CommandPalette
           className="command-surface"
           open={palette}
-          items={[...COMMANDS, ...found]}
+          items={[...ACTIONS, ...COMMANDS, ...found]}
           autoFocus
           placeholder="Go to a workspace, task, or note…"
           onSelect={(item) => {
-            if (item.id.startsWith("note:")) {
+            if (item.id === "action:theme") {
+              setAppearance({ ...appearance, theme: document.documentElement.dataset.theme === "dark" ? "light" : "dark" });
+            } else if (item.id === "action:new-task") {
+              setSection("tasks");
+              setVisit((v) => v + 1); // remount so the title box autofocuses
+            } else if (item.id === "action:new-note") {
+              remember("nerd_new", "1");
+              remember("nerd_view", "write");
+              setSection("whiteboard");
+              setVisit((v) => v + 1);
+            } else if (item.id.startsWith("note:")) {
               remember("nerd_note", item.id.slice(5));
               remember("nerd_view", "write");
               setSection("whiteboard");

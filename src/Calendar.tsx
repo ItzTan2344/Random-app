@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { db, today, localDate, toggleTask, type Task } from "./db";
-import { card, check, field, ghost } from "./ui";
+import { db, localDate, toggleTask, type Task } from "./db";
+import { card, check, field, ghost, useToday } from "./ui";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const iso = localDate;
@@ -17,14 +17,14 @@ function monthGrid(year: number, month: number) {
 }
 
 export function Calendar() {
-  const now = today();
+  const now = useToday();
   const [cursor, setCursor] = useState(
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   );
   const [selected, setSelected] = useState(now);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<Task["kind"]>("study");
+  const [kind, setKind] = useState("");
   const [error, setError] = useState("");
 
   async function reload() {
@@ -65,7 +65,7 @@ export function Calendar() {
     if (!t) return;
     const saved = await run("INSERT INTO tasks (title, kind, due) VALUES ($1, $2, $3)", [
       t,
-      kind,
+      kind.trim(),
       selected,
     ]);
     if (!saved) return;
@@ -75,8 +75,11 @@ export function Calendar() {
   const byDay = new Map<string, Task[]>();
   for (const t of tasks) byDay.set(t.due!, [...(byDay.get(t.due!) ?? []), t]);
   const month = cursor.getMonth();
-  const shift = (n: number) =>
-    setCursor(new Date(cursor.getFullYear(), month + n, 1));
+  const shift = (n: number) => {
+    const next = new Date(cursor.getFullYear(), month + n, 1);
+    setCursor(next);
+    setSelected(iso(next));
+  };
   const dayTasks = byDay.get(selected) ?? [];
 
   return (
@@ -86,7 +89,7 @@ export function Calendar() {
           <button
             onClick={() => shift(-1)}
             aria-label="Previous month"
-            className={ghost}
+            className={`${ghost} month-step`}
           >
             ‹
           </button>
@@ -99,7 +102,7 @@ export function Calendar() {
           <button
             onClick={() => shift(1)}
             aria-label="Next month"
-            className={ghost}
+            className={`${ghost} month-step`}
           >
             ›
           </button>
@@ -183,15 +186,19 @@ export function Calendar() {
             aria-label="Task title"
             className={`${field} w-full min-w-0`}
           />
-          <select
+          <input
             value={kind}
-            onChange={(e) => setKind(e.target.value as Task["kind"])}
-            aria-label="Kind"
-            className={`${field} px-1.5`}
-          >
-            <option value="study">Study</option>
-            <option value="coding">Coding</option>
-          </select>
+            onChange={(e) => setKind(e.target.value)}
+            placeholder="List"
+            aria-label="List"
+            list="calendar-lists"
+            className={`${field} w-24`}
+          />
+          <datalist id="calendar-lists">
+            {[...new Set([...tasks.map((t) => t.kind).filter(Boolean), "study", "coding"])].map((l) => (
+              <option key={l} value={l} />
+            ))}
+          </datalist>
           <button
             className={`${ghost} ml-auto border border-stone-200 dark:border-white/15`}
             type="submit"
@@ -226,7 +233,7 @@ export function Calendar() {
                 onClick={() => {
                   const d = new Date(selected + "T00:00");
                   d.setDate(d.getDate() + 1);
-                  run("UPDATE tasks SET due = $1 WHERE id = $2", [iso(d), t.id]);
+                  run("UPDATE tasks SET due = $1, repeat_day = NULL WHERE id = $2", [iso(d), t.id]);
                 }}
               >
                 →

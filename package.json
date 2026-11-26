@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build && npm run build:mcp",
     "build:mcp": "node mcp/build.mjs",
-    "test": "node --test tests/*.test.mjs mcp/server.test.mjs && vitest run src/study",
+    "test": "node --test tests/*.test.mjs mcp/server.test.mjs && vitest run src",
     "test:desktop": "node tests/study-desktop.mjs",
     "preview": "vite preview",
     "tauri": "tauri"

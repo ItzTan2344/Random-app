@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 use uuid::Uuid;
 
+const REQUEST_RETRY_SECONDS: i64 = 7 * 24 * 60 * 60;
+const REQUEST_RETRY_LIMIT: i64 = 64;
+
 pub struct Store {
     connection: Connection,
 }
@@ -21,6 +24,7 @@ impl Store {
     fn init(mut connection: Connection) -> Result<Self> {
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
+        connection.pragma_update(None, "secure_delete", "ON")?;
         // A separate migration table avoids changing the existing app's user_version.
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS study_migrations(version INTEGER PRIMARY KEY);
@@ -29,6 +33,32 @@ impl Store {
             CREATE TABLE IF NOT EXISTS study_requests(request_id TEXT PRIMARY KEY, operation TEXT NOT NULL, arguments TEXT NOT NULL, outcome TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS study_interactions(session_id TEXT NOT NULL REFERENCES study_sessions(id), response_id TEXT NOT NULL, block_id TEXT NOT NULL, definition TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(session_id,response_id,block_id));
             INSERT OR IGNORE INTO study_migrations(version) VALUES (1);")?;
+        if tx.execute("INSERT OR IGNORE INTO study_migrations VALUES (2)", [])? == 1 {
+            tx.execute_batch(
+                "ALTER TABLE study_requests RENAME TO study_requests_v1;
+                 CREATE TABLE study_requests (
+                    request_id TEXT PRIMARY KEY, operation TEXT NOT NULL, arguments TEXT NOT NULL,
+                    outcome TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES study_sessions(id) ON DELETE CASCADE,
+                    created_at INTEGER NOT NULL
+                 );",
+            )?;
+            tx.execute(
+                "INSERT INTO study_requests(request_id,operation,arguments,outcome,session_id,created_at)
+                 SELECT request_id,operation,arguments,outcome,session_id,created_at FROM (
+                    SELECT r.request_id,r.operation,r.arguments,r.outcome,s.id AS session_id,
+                           unixepoch(json_extract(r.outcome,'$.updatedAt')) AS created_at,r.rowid AS sequence
+                    FROM study_requests_v1 r JOIN study_sessions s ON s.id=json_extract(r.outcome,'$.id')
+                    WHERE unixepoch(json_extract(r.outcome,'$.updatedAt')) > unixepoch()-?1
+                    ORDER BY r.rowid DESC LIMIT ?2
+                 ) ORDER BY sequence",
+                params![REQUEST_RETRY_SECONDS, REQUEST_RETRY_LIMIT],
+            )?;
+            tx.execute("DROP TABLE study_requests_v1", [])?;
+        }
+        tx.execute(
+            "DELETE FROM study_requests WHERE created_at <= unixepoch()-?1",
+            [REQUEST_RETRY_SECONDS],
+        )?;
         tx.commit()?;
         Ok(Self { connection })
     }
@@ -43,8 +73,13 @@ impl Store {
                 let tx = self.connection.transaction()?;
                 let session = load(&tx, sid)?;
                 let interactions = read_interactions(&tx, sid)?;
+                let can_undo: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM study_versions WHERE session_id=?1)",
+                    [sid],
+                    |row| row.get(0),
+                )?;
                 tx.commit()?;
-                Ok(json!({"session":session,"interactions":interactions}))
+                Ok(json!({"session":session,"interactions":interactions,"canUndo":can_undo}))
             }
             "study_list_sessions" => {
                 let mut stmt = self.connection.prepare("SELECT document FROM study_sessions ORDER BY json_extract(document,'$.updatedAt') DESC,id")?;
@@ -96,8 +131,8 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let previous = tx
             .query_row(
-                "SELECT operation,arguments,outcome FROM study_requests WHERE request_id=?1",
-                [request_id],
+                "SELECT operation,arguments,outcome FROM study_requests WHERE request_id=?1 AND created_at > unixepoch()-?2",
+                params![request_id, REQUEST_RETRY_SECONDS],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
@@ -151,7 +186,9 @@ impl Store {
                 let (version, raw) = previous.ok_or_else(|| {
                     StudyError::new("no_history", "No earlier version to restore")
                 })?;
+                let title = document["title"].take();
                 document = serde_json::from_str(&raw)?;
+                document["title"] = title;
                 tx.execute(
                     "DELETE FROM study_versions WHERE session_id=?1 AND revision=?2",
                     params![sid, version],
@@ -214,7 +251,21 @@ impl Store {
                 "Session exceeds 16 MiB; create another session",
             ));
         }
-        tx.execute("INSERT INTO study_requests(request_id,operation,arguments,outcome) VALUES (?1,?2,?3,?4)",params![request_id,op,encoded,outcome])?;
+        tx.execute(
+            "DELETE FROM study_requests WHERE created_at <= unixepoch()-?1",
+            [REQUEST_RETRY_SECONDS],
+        )?;
+        tx.execute(
+            "INSERT INTO study_requests(request_id,operation,arguments,outcome,session_id,created_at)
+             VALUES (?1,?2,?3,?4,?5,unixepoch())",
+            params![request_id, op, encoded, outcome, document["id"].as_str()],
+        )?;
+        tx.execute(
+            "DELETE FROM study_requests WHERE rowid < (
+                SELECT rowid FROM study_requests ORDER BY rowid DESC LIMIT 1 OFFSET ?1
+             )",
+            [REQUEST_RETRY_LIMIT - 1],
+        )?;
         tx.commit()?;
         Ok(document)
     }

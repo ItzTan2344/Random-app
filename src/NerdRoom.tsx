@@ -10,9 +10,7 @@ type Note = { id: string; title: string; body: string };
 const KEY = "nerd_room_notes_v1";
 const VIEWS = ["write", "preview", "board", "sessions"] as const;
 type View = (typeof VIEWS)[number];
-let noteWrites = Promise.resolve();
-let queuedNotes: string | null = null; // latest unsaved notes JSON; keystrokes during a write collapse into one follow-up write
-const welcome = (): Note => ({ id: crypto.randomUUID(), title: "Welcome to Nerd room", body: "# A little room to understand\n\nA notebook for things you're learning. Write freely, connect ideas, and sketch when words aren't enough.\n\n## Make yourself at home\n\n- Create a note for each topic\n- Connect ideas with [[linked notes]]\n- Use **bold**, *italics*, lists, and fenced code blocks\n- Switch to **Preview** to read your notes\n- Open **Sketch board** for handwritten work\n\n## Draw with text\n\nUse a fenced `mermaid` block to turn an idea into a diagram:\n\n```mermaid\nflowchart LR\n  Question --> Explore\n  Explore --> Understand\n  Understand --> Question\n```\n\n> Tutor connections are coming later. For now, this space is yours.\n" });
+const welcome = (): Note => ({ id: crypto.randomUUID(), title: "Welcome to Nerd room", body: "# A little room to understand\n\nA notebook for things you're learning. Write freely, connect ideas, and sketch when words aren't enough.\n\n## Make yourself at home\n\n- Create a note for each topic\n- Connect ideas with [[linked notes]]\n- Use **bold**, *italics*, lists, and fenced code blocks\n- Switch to **Preview** to read your notes\n- Open **Sketch board** for handwritten work\n\n## Draw with text\n\nUse a fenced `mermaid` block to turn an idea into a diagram:\n\n```mermaid\nflowchart LR\n  Question --> Explore\n  Explore --> Understand\n  Understand --> Question\n```\n\n> Want a tutor? Open **Study sessions** and connect an agent.\n" });
 
 export function NerdRoom() {
   const [notes, setNotes] = useState<Note[]>([]);
@@ -27,10 +25,16 @@ export function NerdRoom() {
   const revision = useRef(0);
   useEffect(() => {
     let active = true;
-    noteWrites.then(() => getKv(KEY)).then(raw => {
+    getKv(KEY).then(raw => {
       const data: unknown = raw ? JSON.parse(raw) : [welcome()];
       if (!Array.isArray(data) || !data.every(n => n && typeof n.id === "string" && typeof n.title === "string" && typeof n.body === "string")) throw new Error("Invalid notes data");
-      if (active) { setNotes(data); setSelected(data.find(n => n.id === recall("nerd_note"))?.id || data[0]?.id || ""); setReady(true); setStatus("Saved locally"); }
+      if (!active) return;
+      setReady(true); setStatus("Saved locally");
+      if (recall("nerd_new")) { // "New note" from the command palette
+        remember("nerd_new", "");
+        const fresh = { id: crypto.randomUUID(), title: "Untitled note", body: "" };
+        update([...data, fresh]); setSelected(fresh.id); setView("write");
+      } else { setNotes(data); setSelected(data.find(n => n.id === recall("nerd_note"))?.id || data[0]?.id || ""); }
     }).catch(e => { if (active) { setError(`Could not load notes. Open the desktop app to use local storage. ${e}`); setStatus("Notes unavailable"); } });
     return () => { active = false; };
   }, []);
@@ -38,17 +42,11 @@ export function NerdRoom() {
     setNotes(next);
     setStatus("Saving…");
     const version = ++revision.current;
-    // Enqueue immediately so switching workspaces cannot discard a pending debounce.
-    const idle = queuedNotes === null;
-    queuedNotes = JSON.stringify(next);
-    // Enqueue a flush only when none is pending; it always writes the newest text, so fast typing doesn't queue a write per key.
-    if (idle) noteWrites = noteWrites.catch(() => {}).then(async () => {
-      try { while (queuedNotes !== null) { const raw = queuedNotes; await setKv(KEY, raw); if (queuedNotes === raw) queuedNotes = null; } }
-      catch (e) { queuedNotes = null; throw e; }
-    });
-    noteWrites = noteWrites.then(() => {
+    void setKv(KEY, JSON.stringify(next)).then(() => {
       if (version === revision.current) { setStatus("Saved locally"); setError(""); }
-    }).catch(e => { setStatus("Not saved"); setError(`Could not save notes: ${e}`); });
+    }, e => {
+      if (version === revision.current) { setStatus("Not saved"); setError(`Could not save notes: ${e}`); }
+    });
   }
   const note = notes.find(n => n.id === selected);
   function create(title = "Untitled note") {

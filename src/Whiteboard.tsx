@@ -7,6 +7,7 @@ import { card } from "./ui";
 
 const W = 1600;
 const H = 1000;
+const UNDO_LIMIT = Math.floor((32 * 1024 * 1024) / (W * H * 4));
 const COLORS = ["#1c1917", "#dc2626", "#2563eb", "#16a34a"];
 const ERASER = "#ffffff";
 
@@ -21,6 +22,11 @@ export function Whiteboard() {
   const [error, setError] = useState("");
 
   const ctx = () => canvas.current!.getContext("2d")!;
+
+  function rememberBoard() {
+    if (undo.current.length >= UNDO_LIMIT) undo.current.shift();
+    undo.current.push(ctx().getImageData(0, 0, W, H));
+  }
 
   function fill() {
     ctx().fillStyle = "#fff";
@@ -88,8 +94,7 @@ export function Whiteboard() {
   function down(e: React.PointerEvent) {
     if (!loaded.current) return;
     canvas.current!.setPointerCapture(e.pointerId);
-    undo.current.push(ctx().getImageData(0, 0, W, H));
-    if (undo.current.length > 30) undo.current.shift();
+    rememberBoard();
     last.current = point(e);
     move(e);
   }
@@ -164,7 +169,7 @@ export function Whiteboard() {
               confirmLabel="Cleared"
               onConfirm={() => {
                 if (!loaded.current) return;
-                undo.current.push(ctx().getImageData(0, 0, W, H));
+                rememberBoard();
                 fill();
                 save();
               }}

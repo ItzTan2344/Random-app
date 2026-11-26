@@ -206,3 +206,60 @@ fn renames_session_without_bumping_revision() {
     assert_eq!(store.dispatch("study_rename_session", json!({"sessionId":sid,"title":""})).unwrap_err().code, "validation");
     assert_eq!(store.dispatch("study_rename_session", json!({"sessionId":"missing","title":"x"})).unwrap_err().code, "not_found");
 }
+
+#[test]
+fn undo_preserves_the_manual_title_and_reports_if_history_remains() {
+    let mut store = Store::open_memory().unwrap();
+    let session = create(&mut store);
+    let sid = &session["id"];
+    let workspace = json!({"sessionId":sid});
+    store.dispatch("study_append_response", json!({"sessionId":sid,"expectedRevision":0,"requestId":"append","response":response("r2")})).unwrap();
+    assert_eq!(store.dispatch("study_get_workspace", workspace.clone()).unwrap()["canUndo"], true);
+    store.dispatch("study_rename_session", json!({"sessionId":sid,"title":"My revised title"})).unwrap();
+    let undone = store.dispatch("study_undo", json!({"sessionId":sid,"expectedRevision":1,"requestId":"undo"})).unwrap();
+    assert_eq!(undone["title"], "My revised title");
+    assert_eq!(undone["responses"].as_array().unwrap().len(), 1);
+    assert_eq!(store.dispatch("study_get_workspace", workspace).unwrap()["canUndo"], false);
+}
+
+#[test]
+fn migrates_and_expires_request_results_and_cascades_session_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.db");
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute_batch(
+        "CREATE TABLE study_migrations(version INTEGER PRIMARY KEY);
+         INSERT INTO study_migrations VALUES (1);
+         CREATE TABLE study_sessions(id TEXT PRIMARY KEY, document TEXT NOT NULL);
+         INSERT INTO study_sessions VALUES ('live','{}');
+         CREATE TABLE study_requests(request_id TEXT PRIMARY KEY, operation TEXT NOT NULL, arguments TEXT NOT NULL, outcome TEXT NOT NULL);
+         INSERT INTO study_requests VALUES
+           ('active','study_create_session','{\"title\":\"Topic\",\"requestId\":\"active\"}',
+            json_object('id','live','updatedAt',datetime('now'))),
+           ('expired','study_create_session','{}',
+            json_object('id','live','updatedAt',datetime('now','-8 days'))),
+           ('deleted','study_create_session','{}',
+            json_object('id','missing','updatedAt',datetime('now')));",
+    ).unwrap();
+    let mut store = Store::open(&path).unwrap();
+    let count = || raw.query_row("SELECT count(*) FROM study_requests", [], |r| r.get::<_, u64>(0)).unwrap();
+    assert_eq!(count(), 1);
+    let retry = store.dispatch("study_create_session", json!({"title":"Topic","requestId":"active"})).unwrap();
+    assert_eq!(retry["id"], "live");
+    store.dispatch("study_delete_session", json!({"sessionId":"live"})).unwrap();
+    assert_eq!(count(), 0);
+
+    create(&mut store);
+    raw.execute("UPDATE study_requests SET created_at = 0", []).unwrap();
+    let other = store.dispatch("study_create_session", json!({"title":"Other","requestId":"other"})).unwrap();
+    assert_eq!(count(), 1);
+    for revision in 0..65 {
+        store.dispatch("study_append_response", json!({"sessionId":other["id"],"expectedRevision":revision,
+            "requestId":format!("append-{revision}"),"response":response(&format!("r{revision}"))})).unwrap();
+    }
+    assert_eq!(count(), 64);
+    let oldest: String = raw.query_row(
+        "SELECT request_id FROM study_requests ORDER BY rowid LIMIT 1", [], |r| r.get(0),
+    ).unwrap();
+    assert_eq!(oldest, "append-1");
+}

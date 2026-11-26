@@ -16,6 +16,9 @@ test("quiz gives feedback and persists the selected answer", () => {
   rerender(<StudyBlockView block={block} state={1} onStateChange={v => values.push(v)} />);
   expect(screen.getByRole("status").textContent).toContain("Correct");
   expect(screen.getByText("Two pairs make four.")).toBeTruthy();
+  rerender(<StudyBlockView block={block} state={0} onStateChange={v => values.push(v)} />);
+  expect(screen.getByRole("status").textContent).toContain("Try another answer");
+  expect(screen.queryByText("Two pairs make four.")).toBeNull(); // a wrong pick must not reveal the answer
 });
 test("slider uses declared bounds and forwards a number", () => {
   const values: unknown[] = [];

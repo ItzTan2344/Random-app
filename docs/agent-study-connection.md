@@ -58,7 +58,7 @@ You can also create an empty session in the app and tell the agent its title. Th
 | `study_list_notes` | List saved notebook notes |
 | `study_get_note` | Read one saved note |
 
-Mutations use a unique `requestId`. Retrying the exact same request with the same ID returns its previous outcome without duplicating content. Updates, appends, and undo also require `sessionId` and `expectedRevision`. On a conflict, read the current document and make a new request with a new ID. Undo retains the latest 30 previous document versions. Undo does not restore old quiz/slider state.
+Mutations use a unique `requestId`. Retrying the exact same request with the same ID returns its previous outcome while that result is cached. The app retains results for up to seven days and at most 64 results across all sessions. Deleting a session removes its cached results. After the result expires, read the current state before retrying a mutation. Updates, appends, and undo also require `sessionId` and `expectedRevision`. On a conflict, read the current document and make a new request with a new ID. Undo retains the latest 30 previous document versions and preserves the current session title. Undo does not restore old quiz/slider state.
 
 Response shape:
 
@@ -129,7 +129,7 @@ In a worked solution, emphasize a decisive operation or interpretation only when
 
 Use raw Mermaid source in a diagram block, without Markdown fences. Keep node labels short, quote labels containing punctuation, and check that arrows express the intended relationship. Prefer a small static diagram over HTML for a simple flow.
 
-Use native quiz blocks with four plausible options and exactly one correct answer, following `TEACH.md`; the schema remains more general for compatibility. Verify the zero-based answer index and keep feedback in `explanation`. Respect modes that skip quizzes. The response-shape snippet above demonstrates the wire format; it is not a full teaching turn.
+Use native quiz blocks with four plausible options and exactly one correct answer, following `TEACH.md`; the schema remains more general for compatibility. Verify the zero-based answer index and keep feedback in `explanation`; it appears only once the learner picks the correct answer, so it may explain why. Respect modes that skip quizzes. The response-shape snippet above demonstrates the wire format; it is not a full teaching turn.
 
 All blocks in a response appear together. If a prediction must come first, save only that question and wait for the learner before appending the simulation, solution, or worked example. A reveal is not a reliable gate for this. Avoid answer leaks in adjacent prose or visuals. These MCP tools do not expose learner interaction state: ask the learner to report an answer or observation when the lesson depends on it.
 

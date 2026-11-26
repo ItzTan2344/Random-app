@@ -3,7 +3,7 @@ import { db, dueLabel, today, toggleTask, type Task } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
 import { ProgressBar } from "./components/interior/progress-bar";
-import { card, check, chip, field, ghost, primary } from "./ui";
+import { card, check, chip, field, ghost, primary, useToday } from "./ui";
 import { Icon } from "./components/Icon";
 
 const REPEATS = [
@@ -18,17 +18,12 @@ const repeatOptions = REPEATS.map((r) => (
   </option>
 ));
 
-const FILTERS = [
-  { value: "all", label: "All" },
-  { value: "study", label: "Study" },
-  { value: "coding", label: "Coding" },
-];
 
 export function Tasks() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filter, setFilter] = useState("all");
   const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<Task["kind"]>("study");
+  const [kind, setKind] = useState("");
   const [due, setDue] = useState("");
   const [repeat, setRepeat] = useState<Task["repeat"]>("");
   const [error, setError] = useState("");
@@ -71,7 +66,7 @@ export function Tasks() {
     if (!t) return;
     const saved = await run(
       "INSERT INTO tasks (title, kind, due, repeat) VALUES ($1, $2, $3, $4)",
-      [t, kind, due || (repeat ? today() : null), repeat], // a repeating task needs a date to repeat from
+      [t, kind.trim(), due || (repeat ? today() : null), repeat], // a repeating task needs a date to repeat from
     );
     if (!saved) return;
     setTitle("");
@@ -79,11 +74,16 @@ export function Tasks() {
     setRepeat("");
   }
 
+  // Lists come from the tasks themselves; the original two stay as suggestions.
+  const lists = [...new Set(tasks.map((t) => t.kind).filter(Boolean))].sort();
+  const suggestions = [...new Set([...lists, "study", "coding"])];
+  const active = lists.includes(filter) ? filter : "all"; // a list that emptied out stops filtering
+  const filters = [{ value: "all", label: "All" }, ...lists.map((l) => ({ value: l, label: l }))];
   const shown =
-    filter === "all" ? tasks : tasks.filter((t) => t.kind === filter);
+    active === "all" ? tasks : tasks.filter((t) => t.kind === active);
   const openShown = shown.filter((t) => !t.done);
   const doneShown = shown.filter((t) => t.done);
-  const now = today();
+  const now = useToday();
 
   async function saveEdit(e: FormEvent) {
     e.preventDefault();
@@ -91,8 +91,8 @@ export function Tasks() {
     const t = editing.title.trim();
     if (!t) return;
     const saved = await run(
-      "UPDATE tasks SET title = $1, kind = $2, due = $3, repeat = $4 WHERE id = $5",
-      [t, editing.kind, editing.due || (editing.repeat ? today() : null), editing.repeat, editing.id],
+      "UPDATE tasks SET title = $1, kind = $2, due = $3, repeat = $4, repeat_day = CASE WHEN due IS $3 AND repeat = $4 THEN repeat_day END WHERE id = $5",
+      [t, editing.kind.trim(), editing.due || (editing.repeat ? today() : null), editing.repeat, editing.id],
     );
     if (saved) setEditing(null);
   }
@@ -112,17 +112,14 @@ export function Tasks() {
             aria-label="Task title"
             className={`${field} min-w-40 flex-1`}
           />
-          <select
+          <input
             value={editing.kind}
-            onChange={(e) =>
-              setEditing({ ...editing, kind: e.target.value as Task["kind"] })
-            }
-            aria-label="Kind"
-            className={field}
-          >
-            <option value="study">Study</option>
-            <option value="coding">Coding</option>
-          </select>
+            onChange={(e) => setEditing({ ...editing, kind: e.target.value })}
+            placeholder="List"
+            aria-label="List"
+            list="task-lists"
+            className={`${field} w-28`}
+          />
           <input
             type="date"
             value={editing.due ?? ""}
@@ -161,7 +158,7 @@ export function Tasks() {
             {t.title}
           </span>
         </label>
-        <span className={chip}>{t.kind}</span>
+        {t.kind && <span className={chip}>{t.kind}</span>}
         {t.repeat && (
           <span
             className="text-[12px] text-stone-500"
@@ -204,15 +201,6 @@ export function Tasks() {
     <section className="task-layout">
       <div className="task-main">
         <div className={`${card} capture-panel`}>
-          <div className="panel-heading">
-            <div>
-              <h2 className="section-title">What’s on your mind?</h2>
-              <p className="section-subtitle">
-                Get it out of your head and into your day.
-              </p>
-            </div>
-            <Icon name="plus" size={19} />
-          </div>
           <form onSubmit={add} className="capture-form">
             <input
               value={title}
@@ -222,15 +210,19 @@ export function Tasks() {
               aria-label="Task title"
               className={`${field} task-title min-w-0 w-full`}
             />
-            <select
+            <input
               value={kind}
-              onChange={(e) => setKind(e.target.value as Task["kind"])}
-              aria-label="Kind"
-              className={field}
-            >
-              <option value="study">Study</option>
-              <option value="coding">Coding</option>
-            </select>
+              onChange={(e) => setKind(e.target.value)}
+              placeholder="List"
+              aria-label="List"
+              list="task-lists"
+              className={`${field} w-28`}
+            />
+            <datalist id="task-lists">
+              {suggestions.map((l) => (
+                <option key={l} value={l} />
+              ))}
+            </datalist>
             <input
               type="date"
               value={due}
@@ -252,13 +244,30 @@ export function Tasks() {
           </form>
         </div>
         <div className="task-toolbar">
-          <SegmentedControl
-            label="Filter tasks"
-            options={FILTERS}
-            value={filter}
-            onValueChange={setFilter}
-            className="interior-tabs w-full max-w-64"
-          />
+          {filters.length === 1 ? (
+            <span />
+          ) : filters.length <= 5 ? (
+            <SegmentedControl
+              label="Filter tasks"
+              options={filters}
+              value={active}
+              onValueChange={setFilter}
+              className="interior-tabs"
+            />
+          ) : (
+            <select
+              value={active}
+              onChange={(e) => setFilter(e.target.value)}
+              aria-label="Filter tasks"
+              className={field}
+            >
+              {filters.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          )}
           <span className="task-count">
             {openShown.length} open
           </span>
@@ -291,9 +300,9 @@ export function Tasks() {
                 duration={900}
                 confirmLabel="Cleared"
                 onConfirm={() =>
-                  filter === "all"
+                  active === "all"
                     ? run("DELETE FROM tasks WHERE done = 1", [])
-                    : run("DELETE FROM tasks WHERE done = 1 AND kind = $1", [filter])
+                    : run("DELETE FROM tasks WHERE done = 1 AND kind = $1", [active])
                 }
               >
                 Clear completed
@@ -307,12 +316,12 @@ export function Tasks() {
               <Icon name="tasks" size={24} />
             </div>
             <h3>
-              {filter === "all" ? "A fresh page." : "Room for something new."}
+              {active === "all" ? "A fresh page." : "Room for something new."}
             </h3>
             <p>
-              {filter === "all"
+              {active === "all"
                 ? "Start with one small thing. Add a task above and take it from there."
-                : `No ${filter} tasks yet. Add one above when you’re ready.`}
+                : `No ${active} tasks yet. Add one above when you’re ready.`}
             </p>
           </div>
         )}
@@ -344,13 +353,6 @@ export function Tasks() {
               />
             </div>
           )}
-        </div>
-        <div className="quiet-note">
-          <h3>Small steps count.</h3>
-          <p>
-            A study session. A few lines of code. You don’t have to do it all at
-            once.
-          </p>
         </div>
       </aside>
     </section>

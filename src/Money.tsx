@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { db, getKv, localDate, setKv, today, type Txn } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
@@ -15,9 +15,11 @@ const KINDS = [
 const fmt = (n: number) => n.toLocaleString(); // ponytail: no currency symbol; add Intl currency once one is picked
 
 export function Money() {
-  const [txns, setTxns] = useState<Txn[]>([]);
+  const [rows, setRows] = useState<{ month: string; txns: Txn[] }>();
   const [categories, setCategories] = useState<string[]>([]);
   const [month, setMonth] = useState(() => today().slice(0, 7)); // YYYY-MM
+  const selectedMonth = useRef(month);
+  const loadVersion = useRef(0);
   const [kind, setKind] = useState<Txn["kind"]>("expense");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("");
@@ -26,22 +28,31 @@ export function Money() {
   const [error, setError] = useState("");
   const [budget, setBudget] = useState(""); // monthly spending limit, same for every month
   const [only, setOnly] = useState(""); // category filter for the history list
+  const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const monthLoaded = rows?.month === month;
+  const txns = monthLoaded ? rows.txns : [];
 
   async function reload() {
-    const d = await db();
-    setTxns(
-      await d.select<Txn[]>(
+    const forMonth = selectedMonth.current;
+    const version = ++loadVersion.current;
+    const current = () => version === loadVersion.current && forMonth === selectedMonth.current;
+    try {
+      const d = await db();
+      const txns = await d.select<Txn[]>(
         "SELECT * FROM transactions WHERE substr(date, 1, 7) = $1 ORDER BY date DESC, id DESC",
-        [month],
-      ),
-    );
-    setCategories(
-      (
-        await d.select<{ category: string }[]>(
-          "SELECT DISTINCT category FROM transactions ORDER BY category",
-        )
-      ).map((r) => r.category),
-    );
+        [forMonth],
+      );
+      if (!current()) return;
+      setRows({ month: forMonth, txns });
+      setError(message => message.startsWith("Database unavailable") ? "" : message);
+      const categories = await d.select<{ category: string }[]>(
+        "SELECT DISTINCT category FROM transactions ORDER BY category",
+      );
+      if (current()) setCategories(categories.map((r) => r.category));
+    } catch (e) {
+      if (current()) throw e;
+    }
   }
 
   async function run(sql: string, params: unknown[]) {
@@ -71,17 +82,26 @@ export function Money() {
 
   async function add(e: FormEvent) {
     e.preventDefault();
+    if (submitting.current) return;
     const n = Number(amount);
     const c = category.trim();
     if (!Number.isSafeInteger(n) || !(n > 0) || !c || !/^\d{4}-\d{2}-\d{2}$/.test(date))
       return setError("Enter a positive whole amount, category, and date.");
-    const saved = await run(
-      "INSERT INTO transactions (amount, kind, category, note, date) VALUES ($1, $2, $3, $4, $5)",
-      [n, kind, c, note.trim(), date],
-    );
-    if (!saved) return;
-    setAmount("");
-    setNote("");
+    submitting.current = true;
+    setSaving(true);
+    try {
+      const saved = await run(
+        "INSERT INTO transactions (amount, kind, category, note, date) VALUES ($1, $2, $3, $4, $5)",
+        [n, kind, c, note.trim(), date],
+      );
+      if (saved) {
+        setAmount(value => value === amount ? "" : value);
+        setNote(value => value === note ? "" : value);
+      }
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
   }
 
   const income = txns
@@ -101,9 +121,13 @@ export function Money() {
   const history = active ? txns.filter((t) => t.category === active) : txns;
   const toggle = (c: string) => setOnly(c === active ? "" : c);
   const thisMonth = today().slice(0, 7);
+  const chooseMonth = (next: string) => {
+    selectedMonth.current = next;
+    setMonth(next);
+  };
   const shiftMonth = (n: number) => {
-    const [y, m] = month.split("-").map(Number);
-    setMonth(localDate(new Date(y, m - 1 + n, 1)).slice(0, 7));
+    const [y, m] = selectedMonth.current.split("-").map(Number);
+    chooseMonth(localDate(new Date(y, m - 1 + n, 1)).slice(0, 7));
   };
 
   return (
@@ -112,21 +136,21 @@ export function Money() {
         <h2 className="section-title">Monthly overview</h2>
         <div className="flex items-center gap-1">
           {month !== thisMonth && (
-            <button className={ghost} onClick={() => setMonth(thisMonth)}>
+            <button className={ghost} onClick={() => chooseMonth(thisMonth)}>
               This month
             </button>
           )}
-          <button className={ghost} aria-label="Previous month" onClick={() => shiftMonth(-1)}>
+          <button className={`${ghost} month-step`} aria-label="Previous month" onClick={() => shiftMonth(-1)}>
             ‹
           </button>
           <input
             type="month"
             value={month}
-            onChange={(e) => e.target.value && setMonth(e.target.value)}
+            onChange={(e) => e.target.value && chooseMonth(e.target.value)}
             aria-label="Month"
             className={field}
           />
-          <button className={ghost} aria-label="Next month" onClick={() => shiftMonth(1)}>
+          <button className={`${ghost} month-step`} aria-label="Next month" onClick={() => shiftMonth(1)}>
             ›
           </button>
         </div>
@@ -135,74 +159,64 @@ export function Money() {
         <Stat
           label="Income"
           value={income}
-          unavailable={error.startsWith("Database unavailable")}
+          unavailable={!monthLoaded || error.startsWith("Database unavailable")}
         />
         <Stat
           label="Expenses"
           value={expense}
-          unavailable={error.startsWith("Database unavailable")}
-        />
+          unavailable={!monthLoaded || error.startsWith("Database unavailable")}
+        >
+          {limit > 0 && monthLoaded && (
+            <ProgressBar
+              value={expense}
+              max={limit}
+              label={`${fmt(expense)} of ${fmt(limit)} spent`}
+              completeLabel={expense > limit ? "Over budget" : "Budget reached"}
+            />
+          )}
+          <div className="budget-row">
+            <span>
+              {!limit
+                ? "No budget"
+                : !monthLoaded
+                  ? "Budget"
+                  : expense > limit
+                    ? `Over by ${fmt(expense - limit)}`
+                    : `${fmt(limit - expense)} left`}
+            </span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={budget}
+              onChange={(e) => {
+                setBudget(e.target.value);
+                setKv("money_budget", e.target.value).catch((err) =>
+                  setError(`Could not save: ${err}`),
+                );
+              }}
+              placeholder="Set budget"
+              aria-label="Monthly budget"
+              className={`${field} w-28`}
+            />
+          </div>
+        </Stat>
         <Stat
           label="Balance"
           value={income - expense}
-          unavailable={error.startsWith("Database unavailable")}
+          unavailable={!monthLoaded || error.startsWith("Database unavailable")}
         />
       </div>
-      <div className={`${card} space-y-3 p-5`}>
-        <div className="panel-heading mb-0!">
-          <div>
-            <h2 className="section-title">Monthly budget</h2>
-            <p className="section-subtitle">
-              {!limit
-                ? "Set a spending limit to see how the month is going."
-                : expense > limit
-                  ? `Over by ${fmt(expense - limit)}.`
-                  : `${fmt(limit - expense)} left this month.`}
-            </p>
-          </div>
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={budget}
-            onChange={(e) => {
-              setBudget(e.target.value);
-              setKv("money_budget", e.target.value).catch((err) =>
-                setError(`Could not save: ${err}`),
-              );
-            }}
-            placeholder="No limit"
-            aria-label="Monthly budget"
-            className={`${field} w-32`}
-          />
-        </div>
-        {limit > 0 && (
-          <ProgressBar
-            value={expense}
-            max={limit}
-            label={`${fmt(expense)} of ${fmt(limit)} spent`}
-            completeLabel={expense > limit ? "Over budget" : "Budget reached"}
-          />
-        )}
-      </div>
-      <form onSubmit={add} className={`${card} transaction-form space-y-4 p-5`}>
-        <div className="panel-heading mb-0!">
-          <div>
-            <h2 className="section-title">Add a transaction</h2>
-            <p className="section-subtitle">
-              The small things add up. Keep track here.
-            </p>
-          </div>
-          <Icon name="plus" size={18} />
-        </div>
-        <SegmentedControl
-          label="Transaction kind"
-          options={KINDS}
-          value={kind}
-          onValueChange={(v) => setKind(v as Txn["kind"])}
-          className="interior-tabs w-full max-w-56"
-        />
+      <form onSubmit={add} className={`${card} transaction-form grid gap-3 p-5`}>
+        <h2 className="section-title">Add a transaction</h2>
         <div className="flex flex-wrap gap-2">
+          <SegmentedControl
+            label="Transaction kind"
+            options={KINDS}
+            value={kind}
+            onValueChange={(v) => setKind(v as Txn["kind"])}
+            className="interior-tabs w-48"
+          />
           <input
             type="number"
             min="1"
@@ -241,7 +255,7 @@ export function Money() {
             required
             className={field}
           />
-          <button className={primary}>
+          <button className={primary} disabled={saving}>
             <Icon name="plus" size={15} /> Add entry
           </button>
         </div>
@@ -326,7 +340,7 @@ export function Money() {
           </li>
         ))}
       </ul>
-      {txns.length === 0 && !error && (
+      {monthLoaded && txns.length === 0 && !error && (
         <p className={`${card} px-4 py-8 text-center text-sm text-stone-500`}>
           A clean slate. Add your first transaction for this month above.
         </p>
@@ -339,19 +353,16 @@ function Stat({
   label,
   value,
   unavailable,
+  children,
 }: {
   label: string;
   value: number;
   unavailable: boolean;
+  children?: ReactNode;
 }) {
   return (
     <div className={`${card} money-stat min-w-0`}>
-      <div className="money-stat-label">
-        {label}
-        <span aria-hidden="true">
-          {label === "Income" ? "↙" : label === "Expenses" ? "↗" : "="}
-        </span>
-      </div>
+      <div className="money-stat-label">{label}</div>
       {unavailable ? (
         <span className="text-3xl muted" aria-label={`${label} unavailable`}>
           —
@@ -364,6 +375,7 @@ function Stat({
           className="stat-value -ml-1.5 text-[30px]! font-medium"
         />
       )}
+      {children}
     </div>
   );
 }

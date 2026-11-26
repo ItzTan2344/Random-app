@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { StudySession } from "./types";
 import { ContextMenu } from "../components/interior/context-menu";
 import { Modal } from "../components/interior/modal";
-import { field, ghost, primary } from "../ui";
+import { field, ghost, primary, recall, remember } from "../ui";
 import { ConnectionPanel } from "./ConnectionPanel";
 import { errorMessage, studyApi } from "./api";
 import { StudyBlockView } from "./StudyBlock";
@@ -39,12 +39,12 @@ export function StudySessions() {
     catch (e) { workspace.setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("study-shelf-collapsed") === "1");
+  const [collapsed, setCollapsed] = useState(() => recall("study-shelf-collapsed") === "1");
   const page = useRef<HTMLElement>(null);
   const pageLeft = useRef<number | null>(null); // page position before a toggle, for the FLIP slide
   const toggleShelf = () => {
     pageLeft.current = page.current?.getBoundingClientRect().left ?? null;
-    setCollapsed(c => { localStorage.setItem("study-shelf-collapsed", c ? "0" : "1"); return !c; });
+    setCollapsed(c => { remember("study-shelf-collapsed", c ? "0" : "1"); return !c; });
   };
   // The page reflows to its new width once, then slides from where it was using only transform (no per-frame re-wrap).
   useLayoutEffect(() => {
@@ -86,9 +86,9 @@ export function StudySessions() {
     finally { setBusy(false); }
   }
   async function undo() {
-    if (!workspace.session) return;
+    if (!workspace.session || !workspace.canUndo) return;
     setBusy(true);
-    try { await studyApi.undo(workspace.session); workspace.retry(); }
+    try { await studyApi.undo(workspace.session); await workspace.retry(); }
     catch (e) { workspace.setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
@@ -106,7 +106,7 @@ export function StudySessions() {
       <nav aria-label="Study sessions">{workspace.sessions.map(s => <ContextMenu key={s.id} className="grid rounded-[9px]" label={`${s.title} options`} items={menuFor(s)}><button aria-current={workspace.selected === s.id ? "page" : undefined} className={`nerd-note-item ${workspace.selected === s.id ? "is-selected" : ""}`} onClick={() => workspace.select(s.id)}><span>{s.title}</span><small>{s.responseCount} {s.responseCount === 1 ? "response" : "responses"}</small></button></ContextMenu>)}</nav>
     </aside><main className="study-session-page" ref={page}>
       {workspace.error && <div className="study-error" role="alert">{workspace.error} <button className={ghost} onClick={workspace.retry}>Retry</button></div>}
-      {workspace.session ? <><header className="study-session-heading"><div><span className="nerd-hint">A PLACE TO UNDERSTAND</span><h2>{workspace.session.title}</h2></div><button className={ghost} disabled={busy || workspace.session.revision === 0} onClick={() => void undo()}>Undo agent edit</button></header>
+      {workspace.session ? <><header className="study-session-heading"><div><span className="nerd-hint">A PLACE TO UNDERSTAND</span><h2>{workspace.session.title}</h2></div><button className={ghost} disabled={busy || !workspace.canUndo} onClick={() => void undo()}>Undo agent edit</button></header>
         {!workspace.session.responses.length && <div className="study-session-empty"><h3>The room is ready.</h3><p>Ask your connected agent to create a lesson in “{workspace.session.title}”. Explanations, diagrams, and interactive visuals will appear together here.</p></div>}
         {responses}
       </> : workspace.loading ? <p className="study-session-empty" role="status">Opening study sessions…</p> : <div className="study-session-empty"><h2>Make an idea tangible.</h2><p>Create a session or connect an agent. Each response can bring together a short explanation, a diagram, a question, and something to try.</p><p className="nerd-hint">Use the desktop app for local storage and agent connections.</p></div>}

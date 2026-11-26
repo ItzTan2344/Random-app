@@ -6,6 +6,12 @@ Tasks, calendar, money tracking, and "Nerd room" (notes, sketch board, agent-dri
 - **Do not spawn subagents** (Agent/Task tool, `delegate_task`, parallel workers, etc.) unless I explicitly ask for one. Do the work yourself, in this session.
 - Otherwise, normal coding procedure: read the relevant code before changing it, keep diffs small, match existing patterns, run `npm run build` before calling something done, and say plainly what was and wasn't verified.
 
+## Coding behavior (Karpathy guidelines)
+- **Think first:** state assumptions and say so if a simpler approach exists. Small/medium tasks: don't stop to ask. Pick the most reasonable reading, proceed, and list the assumptions in the final summary. Ask only for big or hard-to-reverse decisions (data/schema changes, deleting things, large rewrites) or when the readings differ so much that a wrong guess wastes real work.
+- **Simplicity:** minimum code that solves the ask. No unrequested features, no abstractions for single-use code, no config or error handling for impossible cases.
+- **Surgical changes:** every changed line traces to the request. Don't refactor or restyle adjacent code. Mention unrelated dead code, don't delete it. Remove only what *your* change orphaned.
+- **Goal-driven:** turn the task into a verifiable check (bug → reproducing test first, then fix; refactor → tests pass before and after). For multi-step work, state a short plan with a verify step each.
+
 ## Two modes: dev vs study
 - **Dev** (changing this codebase): follow this file. Ignore `TEACH.md`.
 - **Study** (teaching/explaining/quizzing me, e.g. via the `prototype-study` MCP tools or a Nerd room session): **read and follow [`TEACH.md`](TEACH.md)** as your instructions for how to teach. Don't touch the code unless I ask.

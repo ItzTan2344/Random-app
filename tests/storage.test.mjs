@@ -10,7 +10,7 @@ async function storage(mock) {
 }
 test('failed connection can be retried', async () => {
   let attempts = 0;
-  const store = await storage({ load: async () => { if (++attempts === 1) throw Error('offline'); return { execute: async () => ({}) }; } });
+  const store = await storage({ load: async () => { if (++attempts === 1) throw Error('offline'); return { execute: async () => ({}), select: async () => [] }; } });
   await assert.rejects(store.db(), /offline/);
   await store.db();
   assert.equal(attempts, 2);
@@ -26,7 +26,7 @@ test('writes stay ordered and failed drafts survive reads and subsequent saves',
       if (fail) throw Error('disk full');
       saved.set(params[0], params[1]); return {};
     },
-    select: async (_, [key]) => saved.has(key) ? [{ value: saved.get(key) }] : [],
+    select: async (_, [key] = []) => saved.has(key) ? [{ value: saved.get(key) }] : [],
   }) });
   await Promise.all([store.setKv('board', 'old'), store.setKv('board', 'new')]);
   assert.equal(maximum, 1);
@@ -38,6 +38,27 @@ test('writes stay ordered and failed drafts survive reads and subsequent saves',
   assert.equal(await store.getKv('notes'), 'unsaved draft');
   await store.setKv('notes', 'recovered');
   assert.equal(saved.get('notes'), 'recovered');
+});
+test('backup retries failed drafts before taking a snapshot', async () => {
+  const saved = new Map();
+  let fail = true;
+  let snapshot;
+  const store = await storage({ load: async () => ({
+    execute: async (sql, params) => {
+      if (sql.startsWith('INSERT INTO kv')) {
+        if (fail) throw Error('disk full');
+        saved.set(...params);
+      }
+      if (sql.startsWith('VACUUM INTO')) snapshot = new Map(saved);
+      return {};
+    },
+    select: async (sql) => sql.includes('sqlite_master') ? [] : [{ name: 'main', file: 'app.db' }],
+  }) });
+  await assert.rejects(store.setKv('notes', 'latest draft'), /disk full/);
+  await assert.rejects(store.backupDatabase(), /disk full/);
+  fail = false;
+  assert.match(await store.backupDatabase(), /^app\.db\.backup-/);
+  assert.equal(snapshot.get('notes'), 'latest draft');
 });
 test('local date uses calendar components rather than locale formatting', async () => {
   const store = await storage({});
@@ -60,4 +81,32 @@ test('repeating tasks land on the next date after today', async () => {
   assert.equal(nextDue('2026-01-31', 'monthly', '2026-01-31'), '2026-02-28');
   assert.equal(nextDue('2026-12-15', 'monthly', '2026-12-01'), '2027-01-15');
   assert.equal(nextDue(null, 'weekly', '2026-03-01'), '2026-03-08');
+});
+test('monthly tasks retain their original day after a short month', async () => {
+  const { toggleTask } = await storage({});
+  const task = { id: 1, done: 0, repeat: 'monthly', due: '2027-01-31' };
+  const [, feb] = toggleTask(task, '2027-01-31');
+  assert.deepEqual(feb, ['2027-02-28', 31, 1]);
+  const [, mar] = toggleTask({ ...task, due: feb[0], repeat_day: feb[1] }, '2027-02-28');
+  assert.deepEqual(mar, ['2027-03-31', 31, 1]);
+});
+
+test('task lists migration backs up, then rebuilds the old CHECK table once in one transaction', async () => {
+  const run = async (tableSql) => {
+    const executed = [];
+    const store = await storage({ load: async () => ({
+      execute: async (sql) => { executed.push(sql); return {}; },
+      select: async (sql) => sql.includes('sqlite_master') ? [{ sql: tableSql }] : [{ name: 'main', file: 'app.db' }],
+    }) });
+    await store.db();
+    return executed;
+  };
+  const old = await run("CREATE TABLE tasks (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('study', 'coding')))");
+  const backup = old.findIndex(s => s.startsWith('VACUUM INTO'));
+  const rebuild = old.findIndex(s => s.includes('ALTER TABLE tasks_new RENAME TO tasks'));
+  assert.ok(backup >= 0 && rebuild > backup);
+  assert.match(old[rebuild], /^BEGIN IMMEDIATE;[\s\S]*INSERT INTO tasks_new[\s\S]*COMMIT;$/);
+  assert.doesNotMatch(old[rebuild], /CHECK \(kind/);
+  const current = await run("CREATE TABLE tasks (id INTEGER PRIMARY KEY, kind TEXT NOT NULL DEFAULT '')");
+  assert.ok(!current.some(s => s.startsWith('VACUUM INTO') || s.includes('tasks_new')));
 });
