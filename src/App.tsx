@@ -116,21 +116,19 @@ export default function App() {
             <span className="brand-mark">
               <Icon name="leaf" size={23} />
             </span>
-            <div>
-              Prototype<span>Your personal space</span>
-            </div>
+            <div>Prototype</div>
           </div>
-          <button onClick={() => setPalette(true)} className="workspace-search">
+          <button aria-label="Search" title="Search (Ctrl K)" onClick={() => setPalette(true)} className="workspace-search">
             <Icon name="search" size={17} />
             <span>Search</span>
             <kbd>Ctrl K</kbd>
           </button>
-          <div className="nav-caption">WORKSPACE</div>
           <nav aria-label="Workspaces" className="workspace-nav">
             {SECTIONS.map((s, i) => (
               <button
                 key={s.value}
                 onClick={() => setSection(s.value)}
+                title={`${s.label} (Alt ${i + 1})`}
                 aria-current={section === s.value ? "page" : undefined}
                 className={`nav-item ${section === s.value ? "is-active" : ""}`}
               >

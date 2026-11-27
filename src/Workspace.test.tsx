@@ -92,6 +92,16 @@ test("Money ignores duplicate submissions while an insert is pending", async () 
   expect(inserts).toHaveBeenCalledTimes(1);
 });
 
+test("Calendar waits for a successful read before declaring the day empty", async () => {
+  const read = deferred<unknown[]>();
+  sql.select.mockImplementation((query: string) => query.includes("FROM tasks") ? read.promise : Promise.resolve([]));
+  render(<Calendar />);
+  expect(screen.queryByText("No tasks due on this day.")).toBeNull();
+  await act(async () => read.reject(Error("offline")));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(screen.queryByText("No tasks due on this day.")).toBeNull();
+});
+
 test("Calendar adds to the selected day in the month it navigates to", async () => {
   render(<Calendar />);
   fireEvent.click(screen.getByRole("button", { name: "Next month" }));

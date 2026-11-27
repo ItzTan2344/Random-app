@@ -22,7 +22,7 @@ export function Calendar() {
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   );
   const [selected, setSelected] = useState(now);
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [tasks, setTasks] = useState<Task[]>();
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState("");
   const [error, setError] = useState("");
@@ -73,7 +73,7 @@ export function Calendar() {
   }
 
   const byDay = new Map<string, Task[]>();
-  for (const t of tasks) byDay.set(t.due!, [...(byDay.get(t.due!) ?? []), t]);
+  for (const t of tasks ?? []) byDay.set(t.due!, [...(byDay.get(t.due!) ?? []), t]);
   const month = cursor.getMonth();
   const shift = (n: number) => {
     const next = new Date(cursor.getFullYear(), month + n, 1);
@@ -93,7 +93,7 @@ export function Calendar() {
           >
             ‹
           </button>
-          <h2 className="min-w-40 text-center font-medium">
+          <h2 className="calendar-month">
             {cursor.toLocaleDateString(undefined, {
               month: "long",
               year: "numeric",
@@ -143,11 +143,8 @@ export function Calendar() {
                   month: "long",
                   year: "numeric",
                 })}
-                className={`calendar-day flex flex-col items-start gap-0.5 overflow-hidden rounded-[10px] border p-1.5 text-left text-xs transition-[border-color,box-shadow] duration-150 ${
-                  key === selected
-                    ? ""
-                    : "border-stone-200/80 hover:border-stone-300 dark:border-white/[0.08] dark:hover:border-white/20"
-                } ${d.getMonth() === month ? "bg-white dark:bg-[#1D1D1A]" : "bg-transparent text-stone-400"}`}
+                data-outside={d.getMonth() !== month || undefined}
+                className="calendar-day flex flex-col items-start gap-0.5 overflow-hidden rounded-md border p-1.5 text-left text-xs"
               >
                 <span className="font-medium tabular-nums">{d.getDate()}</span>
                 {items.slice(0, 2).map((t) => (
@@ -159,7 +156,7 @@ export function Calendar() {
                   </span>
                 ))}
                 {items.length > 2 && (
-                  <span className="text-stone-400">
+                  <span className="muted">
                     +{items.length - 2} more
                   </span>
                 )}
@@ -170,8 +167,7 @@ export function Calendar() {
       </div>
 
       <aside className={`${card} h-fit space-y-4 p-5`}>
-        <p className="eyebrow mb-0!">THE DAY AHEAD</p>
-        <h3 className="font-medium text-sm">
+        <h3 className="calendar-agenda-date">
           {new Date(selected + "T00:00").toLocaleDateString(undefined, {
             weekday: "long",
             day: "numeric",
@@ -195,7 +191,7 @@ export function Calendar() {
             className={`${field} w-24`}
           />
           <datalist id="calendar-lists">
-            {[...new Set([...tasks.map((t) => t.kind).filter(Boolean), "study", "coding"])].map((l) => (
+            {[...new Set([...(tasks ?? []).map((t) => t.kind).filter(Boolean), "study", "coding"])].map((l) => (
               <option key={l} value={l} />
             ))}
           </datalist>
@@ -241,9 +237,9 @@ export function Calendar() {
             </li>
           ))}
         </ul>
-        {dayTasks.length === 0 && (
+        {tasks && !error && dayTasks.length === 0 && (
           <p className="text-sm text-stone-500">
-            Nothing due. A little breathing room.
+            No tasks due on this day.
           </p>
         )}
       </aside>
