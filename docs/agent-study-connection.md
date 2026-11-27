@@ -31,6 +31,31 @@ Example for this source checkout; the app supplies the actual paths for an insta
 
 If your provider uses TOML or another format, use `node` as its command and the same three arguments as its argument list. Do not paste the connection file's contents into a prompt: it contains a local connection credential. The copyable configuration contains only paths.
 
+## Headless use on Windows
+
+Build this version with `Update App.bat` to use the installed executable and adapter below. For a checkout build, use `npm run tauri build -- --bundles nsis` and substitute `src-tauri/target/release/prototype_app.exe` and `mcp/dist/server.mjs`.
+
+For an MCP client, set the command to `node` and supply this argument array, replacing the example paths with absolute paths on your machine.
+
+```json
+["C:\\Users\\you\\AppData\\Local\\prototype_app\\mcp\\server.mjs", "--headless", "C:\\Users\\you\\AppData\\Local\\prototype_app\\prototype_app.exe", "D:\\study-workspace\\app.db"]
+```
+
+Create the workspace directory first. The first call creates the SQLite file. Each call starts a windowless process that exits after one operation. The eight study tools, revision checks, and retry rules also apply here. Selecting the database in the client configuration grants access even while the desktop app is closed. Use a separate file for automation, or select `%APPDATA%\dev.prototype.app\app.db` to work with your own sessions. Use the desktop connection for live updates to an open study view.
+
+Scripts can call the executable directly. This PowerShell example creates a session in a scratch workspace and reads back its ID.
+
+```powershell
+$exe = Join-Path $env:LOCALAPPDATA 'prototype_app\prototype_app.exe'
+$dir = New-Item -ItemType Directory -Force "$env:TEMP\prototype-study-example"
+$db = Join-Path $dir.FullName 'app.db'
+$argsJson = @{ title = 'Practice'; requestId = 'practice-example-1' } | ConvertTo-Json
+$session = $argsJson | & $exe --study-headless $db study_create_session | ConvertFrom-Json
+$session.id
+```
+
+Send one UTF-8 JSON object on stdin (`{}` for a list). Successful calls write JSON to stdout. An operation failure writes a JSON error to stderr and returns a nonzero exit code. Run `npm run test:headless` after a release build to exercise the bundled adapter and executable against a temporary database.
+
 ## Try a lesson
 
 > Use Prototype's study tools to create a session about TCP congestion control. Follow my teaching instructions, one teaching turn at a time. Choose diagrams or interactions only where they help me understand the concept; plain Markdown is fine otherwise. Save it in Nerd room and tell me its title.
@@ -51,7 +76,7 @@ You can also create an empty session in the app and tell the agent its title. Th
 | --- | --- |
 | `study_list_sessions` | Find sessions and current revisions |
 | `study_get_session` | Read the full saved document |
-| `study_create_session` | Create an empty titled session |
+| `study_create_session` | Create a titled session, optionally with its first response |
 | `study_append_response` | Append a complete response |
 | `study_update_response` | Replace a response by its existing ID |
 | `study_undo` | Restore the previous document version |
@@ -145,7 +170,7 @@ HTML runs in an opaque scripts-only iframe served by a separate Tauri protocol, 
 
 Limits: 2 MiB per bridge request, 100 blocks per response, 256 KiB per HTML block, 16 MiB per saved session, 128 simultaneously open visuals. Use smaller sessions when you reach a limit.
 
-## Connection lifecycle and troubleshooting
+## Desktop connection lifecycle and troubleshooting
 
 - Enable the connection each time you start the app. Disconnecting closes the listener; previously accepted operations may finish.
 - Keep the desktop app running. `npm run dev` alone has no desktop storage, protocol renderer, or agent bridge.

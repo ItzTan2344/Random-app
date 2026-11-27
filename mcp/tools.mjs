@@ -31,7 +31,7 @@ const tool = (name, description, properties = {}, required) => ({ name, descript
 export const tools = [
   tool('study_list_sessions','List saved Nerd room study sessions, IDs, revisions, and response counts.'),
   tool('study_get_session','Read an entire session before revising it. Use its current revision for mutations.',{ sessionId: id }),
-  tool('study_create_session','Create an empty saved session. Add content with study_append_response. Returns the persisted document.',{ title: string('Session topic',500),requestId: mutation.requestId },['title','requestId']),
+  tool('study_create_session','Create a saved session, optionally including the first teaching turn. Returns the persisted document.',{ title: string('Session topic',500),requestId: mutation.requestId,response: responseSchema },['title','requestId']),
   tool('study_append_response','Append one complete teaching turn. Markdown alone is valid; add diagrams or HTML only when they improve understanding. All blocks render at once: send a prediction question separately and wait before showing material that answers it. Use native quiz/reveal/slider blocks for their intended roles; sliders do not control other blocks. For quizzes use four choices and a zero-based answer index. Follow the server block-selection guidance.',{ ...mutation,response: responseSchema }),
   tool('study_update_response','Replace an existing response by its ID. Preserve IDs of unchanged blocks so learner state survives. Read the current session first.',{ ...mutation,response: responseSchema }),
   tool('study_undo','Undo the latest document edit while keeping the revision monotonic. Learner interaction values are not an undo history.',mutation),

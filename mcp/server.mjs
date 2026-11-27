@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { isAbsolute } from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { tools, studyInstructions } from './tools.mjs';
 
-const index = process.argv.indexOf('--connection');
-const connectionPath = index >= 0 ? process.argv[index + 1] : process.env.PROTOTYPE_STUDY_CONNECTION;
-if (!connectionPath) {
-  process.stderr.write('Usage: node server.mjs --connection <absolute path to agent-connection.json>\n');
+const [mode, path, database, ...extra] = process.argv.slice(2);
+const headless = mode === '--headless';
+const connectionPath = mode === '--connection' ? path : process.env.PROTOTYPE_STUDY_CONNECTION;
+if (headless ? !path || !database || !isAbsolute(path) || !isAbsolute(database) || extra.length
+             : !connectionPath || (mode && mode !== '--connection') || database) {
+  process.stderr.write('Usage: node server.mjs --connection <connection file> or --headless <absolute Prototype executable> <absolute database file>\n');
   process.exit(1);
 }
 const clientId = randomUUID();
@@ -20,6 +24,25 @@ const server = new Server({ name: 'prototype-study', version: '1.0.0' }, {
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
 async function send(operation, args) {
   try {
+    if (headless) {
+      const input = JSON.stringify(args);
+      if (Buffer.byteLength(input) > 2 * 1024 * 1024) throw Error('Request exceeds 2 MiB.');
+      return await new Promise((resolve, reject) => {
+        const child = execFile(path, ['--study-headless', database, operation], {
+          windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024,
+        }, (error, stdout, stderr) => {
+          try {
+            const text = (error ? stderr : stdout).trim();
+            JSON.parse(text);
+            resolve({ content: [{ type: 'text', text }], ...(error ? { isError: true } : {}) });
+          } catch {
+            reject(Error(error?.message || 'Invalid headless response. Check the executable and database paths.'));
+          }
+        });
+        child.stdin.on('error', () => {}); // Early exits are reported by the execFile callback.
+        child.stdin.end(input);
+      });
+    }
     let connection;
     try { connection = JSON.parse(await readFile(connectionPath, 'utf8')); }
     catch { throw Error('Open Prototype and enable Agent connection in Nerd room → Study sessions. Check the configured connection file path.'); }
@@ -45,5 +68,7 @@ server.setRequestHandler(CallToolRequestSchema, request => {
 });
 await server.connect(new StdioServerTransport());
 // Heartbeat so the app can show how many agents are connected; failures (app closed/off) are expected.
-setInterval(() => void send('study_ping', {}), 10000).unref();
-void send('study_ping', {});
+if (!headless) {
+  setInterval(() => void send('study_ping', {}), 10000).unref();
+  void send('study_ping', {});
+}

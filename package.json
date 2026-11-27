@@ -9,6 +9,7 @@
     "build:mcp": "node mcp/build.mjs",
     "test": "node --test tests/*.test.mjs mcp/server.test.mjs && vitest run src",
     "test:desktop": "node tests/study-desktop.mjs",
+    "test:headless": "node --test tests/study-headless.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },
