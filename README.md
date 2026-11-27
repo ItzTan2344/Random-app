@@ -7,3 +7,8 @@ For interactive study sessions and connecting external AI agents, see [Nerd room
 ## Recommended IDE Setup
 
 - [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+
+## Contributors
+
+- [ItzTan2344](https://github.com/ItzTan2344) — project owner
+- [Codex](https://github.com/codex) — AI coding assistant
