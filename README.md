@@ -45,3 +45,4 @@ The desktop shell uses Tauri 2 and Rust. The interface uses React, TypeScript, a
 
 - [ItzTan2344](https://github.com/ItzTan2344) — project owner
 - [Codex](https://github.com/codex) — AI coding assistant
+- [Claude](https://github.com/claude) - AI coding assistant
