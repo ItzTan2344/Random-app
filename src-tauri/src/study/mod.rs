@@ -45,7 +45,7 @@ impl Service {
 }
 pub struct StudyState {
     pub service: Arc<Service>,
-    pub bridge: Mutex<Option<bridge::Bridge>>,
+    pub bridge: tokio::sync::Mutex<Option<bridge::Bridge>>,
     pub discovery_path: PathBuf,
     pub adapter_path: PathBuf,
 }
@@ -54,7 +54,7 @@ impl StudyState {
         json!({"enabled":bridge.is_some(),"discoveryPath":self.discovery_path,"adapterPath":self.adapter_path,"url":bridge.as_ref().map(|b|&b.url),"agents":bridge.as_ref().map_or(0,|b|b.agent_count())})
     }
     pub fn stop(&self) {
-        if let Ok(mut b) = self.bridge.lock() {
+        if let Ok(mut b) = self.bridge.try_lock() {
             b.take();
         }
     }
@@ -71,40 +71,42 @@ pub async fn study_request(
         .map_err(|_| StudyError::new("storage", "Study service unavailable"))?
 }
 #[tauri::command]
-pub fn study_connection_status(state: State<'_, StudyState>) -> Result<Value> {
-    let bridge = state
-        .bridge
-        .lock()
-        .map_err(|_| StudyError::new("connection", "Connection unavailable"))?;
+pub async fn study_connection_status(state: State<'_, StudyState>) -> Result<Value> {
+    let bridge = state.bridge.lock().await;
     Ok(state.status(&bridge))
 }
 #[tauri::command]
-pub fn study_connection_start(state: State<'_, StudyState>) -> Result<Value> {
-    let mut bridge = state
-        .bridge
-        .lock()
-        .map_err(|_| StudyError::new("connection", "Connection unavailable"))?;
+pub async fn study_connection_start(state: State<'_, StudyState>) -> Result<Value> {
+    let mut bridge = state.bridge.lock().await;
     if bridge.is_none() {
-        *bridge = Some(bridge::Bridge::start(
-            state.service.clone(),
-            state.discovery_path.clone(),
-        )?);
+        *bridge = Some(
+            bridge::Bridge::start(state.service.clone(), state.discovery_path.clone()).await?,
+        );
     }
     Ok(state.status(&bridge))
 }
 #[tauri::command]
-pub fn study_connection_stop(state: State<'_, StudyState>) -> Result<Value> {
-    let mut bridge = state
-        .bridge
-        .lock()
-        .map_err(|_| StudyError::new("connection", "Connection unavailable"))?;
-    bridge.take();
-    Ok(state.status(&bridge))
+pub async fn study_connection_stop(state: State<'_, StudyState>) -> Result<Value> {
+    let mut bridge = state.bridge.lock().await;
+    let removed = bridge.take();
+    let status = state.status(&bridge);
+    drop(bridge);
+    if let Some(removed) = removed {
+        let _ = tauri::async_runtime::spawn_blocking(move || drop(removed)).await;
+    }
+    Ok(status)
 }
 pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     use tauri::Manager;
     let dir = app.path().app_config_dir()?;
     std::fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let discovery_path = dir.join("agent-connection.json");
+    bridge::cleanup_stale_discovery(&discovery_path);
     let store =
         store::Store::open(&dir.join("app.db")).map_err(|e| std::io::Error::other(e.message))?;
     let handle = app.handle().clone();
@@ -121,8 +123,8 @@ pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error
     };
     app.manage(StudyState {
         service,
-        bridge: Mutex::new(None),
-        discovery_path: dir.join("agent-connection.json"),
+        bridge: tokio::sync::Mutex::new(None),
+        discovery_path,
         adapter_path,
     });
     app.manage(artifacts::Artifacts::default());

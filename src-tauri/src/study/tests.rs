@@ -186,14 +186,134 @@ fn separate_connections_do_not_overwrite_and_note_reads_preserve_storage() {
 
 #[test]
 fn deletes_session_with_history_and_interactions() {
-    let mut store = Store::open_memory().unwrap();
-    let sid = create(&mut store)["id"].as_str().unwrap().to_string();
-    store.dispatch("study_append_response", json!({"sessionId":sid,"expectedRevision":0,"requestId":"a1","response":response("r2")})).unwrap();
-    store.dispatch("study_set_interaction", json!({"sessionId":sid,"responseId":"r1","blockId":"intro","definition":response("r1")["blocks"][0],"value":true})).ok();
-    store.dispatch("study_delete_session", json!({"sessionId":sid})).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut r1 = response("r1");
+    r1["blocks"] = json!([{"id":"rev","type":"reveal","label":"Hint","body":"Details"}]);
+    let sid = store
+        .dispatch(
+            "study_create_session",
+            json!({"title":"Topic","requestId":"c1","response":r1}),
+        )
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    store
+        .dispatch(
+            "study_append_response",
+            json!({"sessionId":sid,"expectedRevision":0,"requestId":"a1","response":response("r2")}),
+        )
+        .unwrap();
+    store
+        .dispatch(
+            "study_set_interaction",
+            json!({"sessionId":sid,"responseId":"r1","blockId":"rev","definition":r1["blocks"][0],"value":true}),
+        )
+        .unwrap();
+    store
+        .dispatch("study_delete_session", json!({"sessionId":sid}))
+        .unwrap();
     assert_eq!(store.version_count(&sid), 0);
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    let interactions: u64 = raw
+        .query_row(
+            "SELECT count(*) FROM study_interactions WHERE session_id=?1",
+            [&sid],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(interactions, 0);
     assert_eq!(store.dispatch("study_list_sessions", json!({})).unwrap(), json!([]));
-    assert_eq!(store.dispatch("study_delete_session", json!({"sessionId":sid})).unwrap_err().code, "not_found");
+    assert_eq!(
+        store
+            .dispatch("study_delete_session", json!({"sessionId":sid}))
+            .unwrap_err()
+            .code,
+        "not_found"
+    );
+}
+
+#[test]
+fn slider_float_literals_match_integer_interactions_and_rejects_unknown_fields() {
+    let mut store = Store::open_memory().unwrap();
+    let r = json!({
+        "id": "r1",
+        "title": "Slider",
+        "blocks": [{"id":"s1","type":"slider","label":"Rate","min":0.0,"max":10.0,"step":1.0,"value":5.0}]
+    });
+    let session = store
+        .dispatch("study_create_session", json!({"title":"T","requestId":"c1","response":r}))
+        .unwrap();
+    let sid = session["id"].as_str().unwrap();
+    let js_def = json!({"id":"s1","type":"slider","label":"Rate","min":0,"max":10,"step":1,"value":5});
+    store
+        .dispatch(
+            "study_set_interaction",
+            json!({"sessionId":sid,"responseId":"r1","blockId":"s1","definition":js_def,"value":7}),
+        )
+        .unwrap();
+    assert_eq!(
+        store
+            .dispatch("study_get_interactions", json!({"sessionId":sid}))
+            .unwrap()[0]["value"],
+        7
+    );
+    let unknown_block = json!({"id":"r2","title":"X","blocks":[{"id":"b","type":"markdown","body":"ok","extra":1}]});
+    assert_eq!(
+        store
+            .dispatch(
+                "study_append_response",
+                json!({"sessionId":sid,"expectedRevision":0,"requestId":"a1","response":unknown_block})
+            )
+            .unwrap_err()
+            .code,
+        "validation"
+    );
+    assert_eq!(
+        store
+            .dispatch(
+                "study_undo",
+                json!({"sessionId":sid,"requestId":"u1"})
+            )
+            .unwrap_err()
+            .code,
+        "validation"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn opens_readonly_database_for_reads() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("readonly.db");
+    {
+        let mut store = Store::open(&path).unwrap();
+        create(&mut store);
+    }
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let mut ro = Store::open(&path).unwrap();
+    let list = ro.dispatch("study_list_sessions", json!({})).unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn opens_readonly_database_for_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("readonly.db");
+    {
+        let mut store = Store::open(&path).unwrap();
+        create(&mut store);
+    }
+    let mut perms = std::fs::metadata(&path).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&path, perms).unwrap();
+    let mut ro = Store::open(&path).unwrap();
+    let list = ro.dispatch("study_list_sessions", json!({})).unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 1);
 }
 
 #[test]

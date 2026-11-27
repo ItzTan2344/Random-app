@@ -1,11 +1,12 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { db, dueLabel, today, toggleTask, type Task } from "./db";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { db, dueLabel, isValidIsoDate, today, toggleTask, type Task } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
 import { ProgressBar } from "./components/interior/progress-bar";
 import { card, check, chip, field, ghost, primary, useToday } from "./ui";
 import { Icon } from "./components/Icon";
 
+const ALL = "";
 const REPEATS = [
   { value: "", label: "No repeat" },
   { value: "daily", label: "Daily" },
@@ -19,23 +20,34 @@ const repeatOptions = REPEATS.map((r) => (
 ));
 
 
-export function Tasks() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [filter, setFilter] = useState("all");
+export function Tasks({
+  focusTask,
+  onFocusHandled,
+}: {
+  focusTask?: { id: number; seq: number } | null;
+  onFocusHandled?: (seq: number) => void;
+}) {
+  const [tasks, setTasks] = useState<Task[]>();
+  const [filter, setFilter] = useState(ALL);
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState("");
   const [due, setDue] = useState("");
   const [repeat, setRepeat] = useState<Task["repeat"]>("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Task | null>(null); // draft of the row being edited
+  const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const loadVersion = useRef(0);
 
   async function reload() {
+    const version = ++loadVersion.current;
     const d = await db();
-    setTasks(
-      await d.select<Task[]>(
-        "SELECT * FROM tasks ORDER BY done, due IS NULL, due, id",
-      ),
+    const rows = await d.select<Task[]>(
+      "SELECT * FROM tasks ORDER BY done, due IS NULL, due, id",
     );
+    if (version !== loadVersion.current) return;
+    setTasks(rows);
+    setEditing((cur) => (cur && rows.some((r) => r.id === cur.id) ? cur : null));
   }
 
   async function run(sql: string, params: unknown[]) {
@@ -60,27 +72,50 @@ export function Tasks() {
     );
   }, []);
 
+  useEffect(() => {
+    if (!focusTask) return;
+    setFilter(ALL);
+    onFocusHandled?.(focusTask.seq);
+  }, [focusTask, onFocusHandled]);
+
   async function add(e: FormEvent) {
     e.preventDefault();
-    const t = title.trim();
+    if (submitting.current) return;
+    const submittedTitle = title;
+    const t = submittedTitle.trim();
     if (!t) return;
-    const saved = await run(
-      "INSERT INTO tasks (title, kind, due, repeat) VALUES ($1, $2, $3, $4)",
-      [t, kind.trim(), due || (repeat ? today() : null), repeat], // a repeating task needs a date to repeat from
-    );
-    if (!saved) return;
-    setTitle("");
-    setDue("");
-    setRepeat("");
+    const submittedDue = due;
+    const submittedRepeat = repeat;
+    const effectiveDue = submittedDue || (submittedRepeat ? today() : null);
+    if (effectiveDue !== null && !isValidIsoDate(effectiveDue)) {
+      setError("Enter a valid due date between 1900 and 9999.");
+      return;
+    }
+    submitting.current = true;
+    setSaving(true);
+    try {
+      const saved = await run(
+        "INSERT INTO tasks (title, kind, due, repeat) VALUES ($1, $2, $3, $4)",
+        [t, kind.trim(), effectiveDue, submittedRepeat], // a repeating task needs a date to repeat from
+      );
+      if (!saved) return;
+      setTitle((cur) => (cur === submittedTitle ? "" : cur));
+      setDue((cur) => (cur === submittedDue ? "" : cur));
+      setRepeat((cur) => (cur === submittedRepeat ? "" : cur));
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
   }
 
   // Lists come from the tasks themselves; the original two stay as suggestions.
-  const lists = [...new Set(tasks.map((t) => t.kind).filter(Boolean))].sort();
+  const allTasks = tasks ?? [];
+  const lists = [...new Set(allTasks.map((t) => t.kind).filter(Boolean))].sort();
   const suggestions = [...new Set([...lists, "study", "coding"])];
-  const active = lists.includes(filter) ? filter : "all"; // a list that emptied out stops filtering
-  const filters = [{ value: "all", label: "All" }, ...lists.map((l) => ({ value: l, label: l }))];
+  const active = lists.includes(filter) ? filter : ALL; // a list that emptied out stops filtering
+  const filters = [{ value: ALL, label: "All" }, ...lists.map((l) => ({ value: l, label: l }))];
   const shown =
-    active === "all" ? tasks : tasks.filter((t) => t.kind === active);
+    active === ALL ? allTasks : allTasks.filter((t) => t.kind === active);
   const openShown = shown.filter((t) => !t.done);
   const doneShown = shown.filter((t) => t.done);
   const now = useToday();
@@ -90,9 +125,14 @@ export function Tasks() {
     if (!editing) return;
     const t = editing.title.trim();
     if (!t) return;
+    const effectiveDue = editing.due || (editing.repeat ? today() : null);
+    if (effectiveDue !== null && !isValidIsoDate(effectiveDue)) {
+      setError("Enter a valid due date between 1900 and 9999.");
+      return;
+    }
     const saved = await run(
       "UPDATE tasks SET title = $1, kind = $2, due = $3, repeat = $4, repeat_day = CASE WHEN due IS $3 AND repeat = $4 THEN repeat_day END WHERE id = $5",
-      [t, editing.kind.trim(), editing.due || (editing.repeat ? today() : null), editing.repeat, editing.id],
+      [t, editing.kind.trim(), effectiveDue, editing.repeat, editing.id],
     );
     if (saved) setEditing(null);
   }
@@ -122,6 +162,8 @@ export function Tasks() {
           />
           <input
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
             value={editing.due ?? ""}
             onChange={(e) => setEditing({ ...editing, due: e.target.value })}
             aria-label="Due date"
@@ -184,7 +226,7 @@ export function Tasks() {
         </button>
         <HoldToConfirm
           duration={700}
-          confirmLabel="Deleted"
+          confirmLabel="Deleting…"
           onConfirm={() => run("DELETE FROM tasks WHERE id = $1", [t.id])}
         >
           Delete
@@ -192,8 +234,8 @@ export function Tasks() {
       </li>
     );
   const unavailable = error.startsWith("Database unavailable");
-  const open = tasks.filter((t) => !t.done);
-  const completed = tasks.length - open.length;
+  const open = allTasks.filter((t) => !t.done);
+  const completed = allTasks.length - open.length;
   const dueToday = open.filter((t) => t.due === now).length;
   const overdue = open.filter((t) => t.due && t.due < now).length;
 
@@ -225,6 +267,8 @@ export function Tasks() {
             </datalist>
             <input
               type="date"
+              min="1900-01-01"
+              max="9999-12-31"
               value={due}
               onChange={(e) => setDue(e.target.value)}
               aria-label="Due date"
@@ -238,7 +282,7 @@ export function Tasks() {
             >
               {repeatOptions}
             </select>
-            <button className={primary}>
+            <button className={primary} disabled={saving}>
               <Icon name="plus" size={15} /> Add task
             </button>
           </form>
@@ -298,28 +342,31 @@ export function Tasks() {
             <div className="mt-3 flex justify-end">
               <HoldToConfirm
                 duration={900}
-                confirmLabel="Cleared"
-                onConfirm={() =>
-                  active === "all"
+                confirmLabel="Clearing…"
+                onConfirm={() => {
+                  setEditing((cur) =>
+                    cur?.done && (active === ALL || cur.kind === active) ? null : cur,
+                  );
+                  return active === ALL
                     ? run("DELETE FROM tasks WHERE done = 1", [])
-                    : run("DELETE FROM tasks WHERE done = 1 AND kind = $1", [active])
-                }
+                    : run("DELETE FROM tasks WHERE done = 1 AND kind = $1", [active]);
+                }}
               >
                 Clear completed
               </HoldToConfirm>
             </div>
           </details>
         )}
-        {shown.length === 0 && !error && (
+        {tasks !== undefined && shown.length === 0 && !error && (
           <div className={`${card} task-empty`}>
             <div className="empty-icon">
               <Icon name="tasks" size={24} />
             </div>
             <h3>
-              {active === "all" ? "A fresh page." : "Room for something new."}
+              {active === ALL ? "A fresh page." : "Room for something new."}
             </h3>
             <p>
-              {active === "all"
+              {active === ALL
                 ? "Start with one small thing. Add a task above and take it from there."
                 : `No ${active} tasks yet. Add one above when you’re ready.`}
             </p>
@@ -329,26 +376,26 @@ export function Tasks() {
       <aside className="task-aside">
         <div className={`${card} focus-panel`}>
           <p className="eyebrow">AT A GLANCE</p>
-          <div className="focus-number">{unavailable ? "—" : open.length}</div>
+          <div className="focus-number">{unavailable || tasks === undefined ? "—" : open.length}</div>
           <p className="focus-label">
             {unavailable ? "Tasks unavailable" : "tasks to make room for"}
           </p>
           <div className="focus-stats">
             <div>
-              <strong>{unavailable ? "—" : dueToday}</strong>
+              <strong>{unavailable || tasks === undefined ? "—" : dueToday}</strong>
               <span>Due today</span>
             </div>
             <div>
-              <strong>{unavailable ? "—" : overdue}</strong>
+              <strong>{unavailable || tasks === undefined ? "—" : overdue}</strong>
               <span>Overdue</span>
             </div>
           </div>
-          {!unavailable && (
+          {!unavailable && tasks !== undefined && (
             <div className="focus-progress">
               <ProgressBar
                 value={completed}
-                max={tasks.length || 1}
-                label={`${completed} of ${tasks.length} complete`}
+                max={allTasks.length || 1}
+                label={`${completed} of ${allTasks.length} complete`}
                 completeLabel="All done"
               />
             </div>

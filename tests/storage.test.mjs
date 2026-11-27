@@ -110,3 +110,25 @@ test('task lists migration backs up, then rebuilds the old CHECK table once in o
   const current = await run("CREATE TABLE tasks (id INTEGER PRIMARY KEY, kind TEXT NOT NULL DEFAULT '')");
   assert.ok(!current.some(s => s.startsWith('VACUUM INTO') || s.includes('tasks_new')));
 });
+
+test('non-4-digit dates do not hang nextDue or produce Invalid Date, and migration rolls back on error', async () => {
+  const { dueLabel, nextDue } = await storage({});
+  assert.match(nextDue('0250-01-01', 'daily', '2026-11-27'), /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(nextDue('10000-01-01', 'daily', '2026-11-27'), /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(dueLabel('250-01-02', '2026-11-27'), '250-01-02');
+  assert.equal(dueLabel('10000-01-01', '2026-11-27'), '10000-01-01');
+
+  const executed = [];
+  const store = await storage({ load: async () => ({
+    execute: async (sql) => {
+      executed.push(sql);
+      if (sql.includes('INSERT INTO tasks_new')) throw Error('disk full');
+      return {};
+    },
+    select: async (sql) => sql.includes('sqlite_master') ? [{ sql: "CREATE TABLE tasks (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('study')))" }] : [{ name: 'main', file: 'app.db' }],
+  }) });
+  await assert.rejects(store.db(), /disk full/);
+  const backup = executed.find(s => s.startsWith('VACUUM INTO'));
+  assert.ok(backup);
+  assert.ok(executed.includes('ROLLBACK'));
+});

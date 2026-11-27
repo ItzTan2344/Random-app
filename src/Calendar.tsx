@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { db, localDate, toggleTask, type Task } from "./db";
 import { card, check, field, ghost, useToday } from "./ui";
 
@@ -26,15 +26,18 @@ export function Calendar() {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const loadVersion = useRef(0);
 
   async function reload() {
-    setTasks(
-      await (
-        await db()
-      ).select<Task[]>(
-        "SELECT * FROM tasks WHERE due IS NOT NULL ORDER BY done, id",
-      ),
+    const version = ++loadVersion.current;
+    const rows = await (
+      await db()
+    ).select<Task[]>(
+      "SELECT * FROM tasks WHERE due IS NOT NULL ORDER BY done, id",
     );
+    if (version === loadVersion.current) setTasks(rows);
   }
 
   async function run(sql: string, params: unknown[]) {
@@ -61,15 +64,24 @@ export function Calendar() {
 
   async function add(e: FormEvent) {
     e.preventDefault();
-    const t = title.trim();
+    if (submitting.current) return;
+    const submittedTitle = title;
+    const t = submittedTitle.trim();
     if (!t) return;
-    const saved = await run("INSERT INTO tasks (title, kind, due) VALUES ($1, $2, $3)", [
-      t,
-      kind.trim(),
-      selected,
-    ]);
-    if (!saved) return;
-    setTitle("");
+    submitting.current = true;
+    setSaving(true);
+    try {
+      const saved = await run("INSERT INTO tasks (title, kind, due) VALUES ($1, $2, $3)", [
+        t,
+        kind.trim(),
+        selected,
+      ]);
+      if (!saved) return;
+      setTitle((cur) => (cur === submittedTitle ? "" : cur));
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
   }
 
   const byDay = new Map<string, Task[]>();
@@ -108,10 +120,9 @@ export function Calendar() {
           </button>
           <button
             onClick={() => {
-              setCursor(
-                new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-              );
-              setSelected(now);
+              const d = new Date();
+              setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+              setSelected(iso(d));
             }}
             className={`${ghost} ml-auto border border-stone-200 dark:border-white/15`}
           >
@@ -198,6 +209,7 @@ export function Calendar() {
           <button
             className={`${ghost} ml-auto border border-stone-200 dark:border-white/15`}
             type="submit"
+            disabled={saving}
           >
             + Add task
           </button>

@@ -4,8 +4,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Calendar } from "./Calendar";
 import { Money } from "./Money";
 import { NerdRoom } from "./NerdRoom";
+import { Tasks } from "./Tasks";
 import { Whiteboard } from "./Whiteboard";
-import { today, type Txn } from "./db";
+import { today, type Task, type Txn } from "./db";
 
 const sql = vi.hoisted(() => ({ execute: vi.fn(), select: vi.fn() }));
 vi.mock("@tauri-apps/plugin-sql", () => ({ default: { load: async () => sql } }));
@@ -140,4 +141,85 @@ test("Sketch board applies the same history budget to strokes and Clear", async 
     for (let i = 0; i < 7; i++) fireEvent.keyDown(window, { key: "z", ctrlKey: true });
   });
   expect(putImageData).toHaveBeenCalledTimes(5);
+});
+
+test("Tasks list named 'all' stays isolated from All filter and Clear completed, and guards duplicate submits", async () => {
+  const rows: Task[] = [
+    { id: 1, title: "Coding done", kind: "coding", due: null, done: 1, created_at: "", repeat: "" },
+    { id: 2, title: "All-list done", kind: "all", due: null, done: 1, created_at: "", repeat: "" },
+  ];
+  const deletes: unknown[][] = [];
+  const insertion = deferred<object>();
+  const inserts = vi.fn(() => insertion.promise);
+  sql.select.mockImplementation(async (query: string) => (query.includes("FROM tasks") ? rows : []));
+  sql.execute.mockImplementation(async (query: string, params: unknown[]) => {
+    if (query.startsWith("INSERT INTO tasks")) return inserts();
+    if (query.startsWith("DELETE FROM tasks")) deletes.push([query, params]);
+    return {};
+  });
+  render(<Tasks />);
+  await screen.findByText(/Completed \(2\)/);
+  fireEvent.click(screen.getByRole("radio", { name: "all" }));
+  fireEvent.click(screen.getByText(/Completed \(1\)/));
+  expect(screen.queryByText("Coding done")).toBeNull();
+  expect(screen.getByText("All-list done")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit All-list done" }));
+  expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+
+  const clear = screen.getByRole("button", { name: /Clear completed/ });
+  fireEvent.keyDown(clear, { key: " " });
+  await waitFor(() => expect(deletes).toHaveLength(1), { timeout: 2000 });
+  fireEvent.keyUp(clear, { key: " " });
+  expect(deletes[0][1]).toEqual(["all"]);
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+  const title = screen.getByPlaceholderText("New task…");
+  fireEvent.change(title, { target: { value: "Single" } });
+  fireEvent.submit(title.closest("form")!);
+  fireEvent.submit(title.closest("form")!);
+  await act(async () => { insertion.resolve({}); });
+  expect(inserts).toHaveBeenCalledTimes(1);
+});
+
+test("Money rejects invalid/Infinity budgets without NaN progressbar", async () => {
+  sql.select.mockImplementation(async (query: string) =>
+    query.includes("FROM kv") ? [{ value: "1e309" }] : []);
+  render(<Money />);
+  await waitFor(() => expect(sql.select).toHaveBeenCalledWith(expect.stringContaining("FROM kv"), ["money_budget"]));
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(screen.getByText("No budget")).toBeTruthy();
+
+  const budgetInput = screen.getByLabelText("Monthly budget");
+  fireEvent.change(budgetInput, { target: { value: "-5" } });
+  expect(screen.getByRole("alert").textContent).toContain("positive whole number");
+  fireEvent.change(budgetInput, { target: { value: "1.5" } });
+  expect(screen.getByRole("alert").textContent).toContain("positive whole number");
+  expect(sql.execute).not.toHaveBeenCalledWith(expect.stringContaining("INSERT INTO kv"), expect.anything());
+});
+
+test("Whiteboard ignores right-click and supports Caps Lock Ctrl+Z", async () => {
+  const putImageData = vi.fn();
+  const getImageData = vi.fn(() => ({}));
+  const lineTo = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    putImageData, getImageData, fillRect() {}, beginPath() {}, moveTo() {}, lineTo, stroke() {},
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("fixture");
+  const { container } = render(<Whiteboard />);
+  const canvas = container.querySelector("canvas")!;
+  canvas.setPointerCapture = vi.fn();
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 500, right: 800, bottom: 500, x: 0, y: 0, toJSON() {} });
+  const clear = screen.getByRole("button", { name: /Clear/ });
+  await waitFor(() => expect(clear.getAttribute("aria-disabled")).toBe("false"));
+
+  fireEvent.pointerDown(canvas, { pointerId: 1, button: 2, clientX: 10, clientY: 10 });
+  fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 50, clientY: 50 });
+  expect(getImageData).not.toHaveBeenCalled();
+  expect(lineTo).not.toHaveBeenCalled();
+
+  fireEvent.pointerDown(canvas, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+  fireEvent.pointerUp(canvas, { pointerId: 1 });
+  fireEvent.keyDown(window, { key: "Z", ctrlKey: true });
+  expect(putImageData).toHaveBeenCalledTimes(1);
 });

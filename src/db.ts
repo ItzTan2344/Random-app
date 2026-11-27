@@ -40,34 +40,83 @@ export type Txn = {
   date: string; // YYYY-MM-DD
 };
 
-export const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const localDate = (d: Date) => `${String(d.getFullYear()).padStart(4, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const today = () => localDate(new Date()); // YYYY-MM-DD
+export const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseDateParts(s: string) {
+  if (!ISO_DATE_RE.test(s)) return null;
+  const [y, m, d] = s.split("-").map(Number);
+  if (y < 1 || m < 1 || m > 12 || d < 1) return null;
+  const probe = new Date(0);
+  probe.setUTCFullYear(y, m - 1, d);
+  if (probe.getUTCFullYear() !== y || probe.getUTCMonth() + 1 !== m || probe.getUTCDate() !== d) return null;
+  return { y, m, d };
+}
+
+export function isValidIsoDate(s: string) {
+  const p = parseDateParts(s);
+  return p !== null && p.y >= 1900 && p.y <= 9999;
+}
+
+const toUtcDay = (y: number, m: number, d: number) => {
+  const dt = new Date(0);
+  dt.setUTCHours(0, 0, 0, 0);
+  dt.setUTCFullYear(y, m - 1, d);
+  return Math.floor(dt.getTime() / 86_400_000);
+};
+
+const fromUtcDay = (day: number) => {
+  const dt = new Date(day * 86_400_000);
+  return `${String(dt.getUTCFullYear()).padStart(4, "0")}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+};
+
+const addMonths = (y: number, m: number, offset: number, targetDay: number) => {
+  const total = y * 12 + (m - 1) + offset;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  const maxD = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return { y: ny, m: nm, d: Math.min(targetDay, maxD) };
+};
 
 // "Today" / "Tomorrow" / "Yesterday", otherwise a short date (year only when it differs).
 export function dueLabel(due: string, now = today()) {
-  const days = Math.round((Date.parse(due) - Date.parse(now)) / 86_400_000); // both parse as UTC midnight
+  const dp = parseDateParts(due);
+  const np = parseDateParts(now);
+  if (!dp || !np) return due;
+  const days = Math.round((Date.UTC(dp.y, dp.m - 1, dp.d) - Date.UTC(np.y, np.m - 1, np.d)) / 86_400_000);
   if (days === 0) return "Today";
   if (days === 1) return "Tomorrow";
   if (days === -1) return "Yesterday";
-  return new Date(due + "T00:00").toLocaleDateString(undefined, {
+  const date = new Date(2000, 0, 1);
+  date.setFullYear(dp.y, dp.m - 1, dp.d);
+  return date.toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",
-    year: due.slice(0, 4) === now.slice(0, 4) ? undefined : "numeric",
+    year: dp.y === np.y ? undefined : "numeric",
   });
 }
 
 // Next occurrence of a repeating task: steps from its due date until it lands after today.
-export function nextDue(due: string | null, repeat: Task["repeat"], now = today(), repeatDay = Number((due ?? now).split("-")[2])) {
-  let d = due ?? now;
-  do {
-    const [y, m, day] = d.split("-").map(Number);
-    d = localDate(
-      repeat === "monthly"
-        ? new Date(y, m, Math.min(repeatDay, new Date(y, m + 1, 0).getDate())) // 31st clamps to shorter months
-        : new Date(y, m - 1, day + (repeat === "weekly" ? 7 : 1)),
-    );
-  } while (d <= now);
-  return d;
+export function nextDue(due: string | null, repeat: Task["repeat"], now = today(), repeatDay?: number) {
+  const np = parseDateParts(now) ?? parseDateParts(today())!;
+  const bp = (due ? parseDateParts(due) : null) ?? np;
+  const nowDay = toUtcDay(np.y, np.m, np.d);
+  const baseDay = toUtcDay(bp.y, bp.m, bp.d);
+  if (repeat === "monthly") {
+    const day = Number.isInteger(repeatDay) && repeatDay! >= 1 ? Math.min(31, repeatDay!) : bp.d;
+    const offset = baseDay > nowDay ? 1 : Math.max(1, (np.y - bp.y) * 12 + (np.m - bp.m));
+    let next = addMonths(bp.y, bp.m, offset, day);
+    if (toUtcDay(next.y, next.m, next.d) <= nowDay) {
+      next = addMonths(bp.y, bp.m, offset + 1, day);
+    }
+    return `${String(next.y).padStart(4, "0")}-${String(next.m).padStart(2, "0")}-${String(next.d).padStart(2, "0")}`;
+  }
+  if (repeat === "weekly") {
+    const steps = baseDay > nowDay ? 1 : Math.floor((nowDay - baseDay) / 7) + 1;
+    return fromUtcDay(baseDay + steps * 7);
+  }
+  return fromUtcDay(baseDay > nowDay ? baseDay + 1 : nowDay + 1);
 }
 
 // Checking off a repeating task moves it to its next date instead of completing it.
@@ -97,24 +146,29 @@ export function db() {
     const [table] = await d.select<{ sql: string }[]>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'");
     if (table?.sql?.includes("CHECK (kind IN")) {
       const [main] = (await d.select<{ name: string; file: string }[]>("PRAGMA database_list")).filter((f) => f.name === "main");
-      if (main?.file) await d.execute("VACUUM INTO $1", [`${main.file}.before-lists-${Date.now()}.db`]);
-      await d.execute(`BEGIN IMMEDIATE;
-        DROP TABLE IF EXISTS tasks_new;
-        CREATE TABLE tasks_new (
-          id INTEGER PRIMARY KEY,
-          title TEXT NOT NULL,
-          kind TEXT NOT NULL DEFAULT '',
-          due TEXT,
-          done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
-          created_at TEXT NOT NULL DEFAULT (datetime('now')),
-          repeat TEXT NOT NULL DEFAULT '',
-          repeat_day INTEGER
-        );
-        INSERT INTO tasks_new (id, title, kind, due, done, created_at, repeat, repeat_day)
-          SELECT id, title, kind, due, done, created_at, repeat, repeat_day FROM tasks;
-        DROP TABLE tasks;
-        ALTER TABLE tasks_new RENAME TO tasks;
-        COMMIT;`);
+      if (main?.file) await d.execute("VACUUM INTO $1", [`${main.file}.before-lists-${Date.now()}-${crypto.randomUUID()}.db`]);
+      try {
+        await d.execute(`BEGIN IMMEDIATE;
+          DROP TABLE IF EXISTS tasks_new;
+          CREATE TABLE tasks_new (
+            id INTEGER PRIMARY KEY,
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT '',
+            due TEXT,
+            done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            repeat TEXT NOT NULL DEFAULT '',
+            repeat_day INTEGER
+          );
+          INSERT INTO tasks_new (id, title, kind, due, done, created_at, repeat, repeat_day)
+            SELECT id, title, kind, due, done, created_at, repeat, repeat_day FROM tasks;
+          DROP TABLE tasks;
+          ALTER TABLE tasks_new RENAME TO tasks;
+          COMMIT;`);
+      } catch (err) {
+        await d.execute("ROLLBACK").catch(() => {});
+        throw err;
+      }
     }
     return d;
   }).catch((error) => { conn = undefined; throw error; });

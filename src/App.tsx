@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { MotionConfig } from "motion/react";
 import {
   CommandPalette,
   type CommandItem,
 } from "./components/interior/command-palette";
 import { Icon } from "./components/Icon";
-import { recall, remember } from "./ui";
+import { ghost, recall, remember } from "./ui";
 import { db, getKv, type Task } from "./db";
 import { FocusTimer } from "./FocusTimer";
 import { setAppearance, useAppearance } from "./appearance";
@@ -54,33 +54,109 @@ const ACTIONS: CommandItem[] = [
   { id: "action:theme", label: "Toggle light / dark mode", keywords: "theme appearance dark light" },
 ];
 
+type NoteIntent = { kind: "new" | "open"; id?: string; seq: number };
+type TaskIntent = { id: number; seq: number };
+
+class WorkspaceErrorBoundary extends Component<
+  { resetKey: string; onRetry: () => void; children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.error) {
+      this.setState({ error: null });
+    }
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div role="alert" className="loading-state space-y-3">
+          <p>This workspace could not be displayed: {this.state.error.message}</p>
+          <button
+            className={ghost}
+            onClick={() => {
+              this.setState({ error: null });
+              this.props.onRetry();
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [section, setSection] = useState<Section>(() => {
     const saved = recall("section");
-    return saved in VIEWS ? (saved as Section) : "tasks";
+    return Object.prototype.hasOwnProperty.call(VIEWS, saved) ? (saved as Section) : "tasks";
   });
   useEffect(() => remember("section", section), [section]);
   const [palette, setPalette] = useState(false);
+  const [paletteSession, setPaletteSession] = useState(0);
   const [found, setFound] = useState<CommandItem[]>([]); // open tasks and notes, searchable from the palette
   const [visit, setVisit] = useState(0); // bumped to reopen a workspace on a picked note
+  const [noteIntent, setNoteIntent] = useState<NoteIntent | null>(null);
+  const [taskIntent, setTaskIntent] = useState<TaskIntent | null>(null);
+  const lastFocused = useRef<HTMLElement | null>(null);
+  const paletteRef = useRef(palette);
+  paletteRef.current = palette;
   const appearance = useAppearance();
+  useEffect(() => {
+    if (section !== "whiteboard") setNoteIntent(null);
+    if (section !== "tasks") setTaskIntent(null);
+  }, [section]);
+  const openPalette = useCallback(() => {
+    lastFocused.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPaletteSession((s) => s + 1);
+    setPalette(true);
+  }, []);
+  const dismissPalette = useCallback(() => {
+    setPalette(false);
+    const prev = lastFocused.current;
+    lastFocused.current = null;
+    requestAnimationFrame(() => {
+      if (prev?.isConnected) prev.focus({ preventScroll: true });
+    });
+  }, []);
   useEffect(() => {
     if (!palette) return;
     // The palette's own autoFocus only fires when it mounts (closed), so focus the box on open.
     document.querySelector<HTMLInputElement>(".command-surface input")?.focus({ preventScroll: true });
     let active = true;
     (async () => {
-      const tasks = await (await db()).select<Task[]>(
-        "SELECT * FROM tasks WHERE done = 0 ORDER BY due IS NULL, due, id",
-      );
-      const raw = await getKv("nerd_room_notes_v1");
-      const notes: { id: string; title: string }[] = raw ? JSON.parse(raw) : [];
-      if (active)
-        setFound([
-          ...tasks.map((t) => ({ id: `task:${t.id}`, label: t.title, hint: "Task" })),
-          ...notes.map((n) => ({ id: `note:${n.id}`, label: n.title || "Untitled note", hint: "Note" })),
-        ]);
-    })().catch(() => {}); // outside the desktop app the palette still navigates
+      let taskItems: CommandItem[] = [];
+      let noteItems: CommandItem[] = [];
+      try {
+        const tasks = await (await db()).select<Task[]>(
+          "SELECT * FROM tasks WHERE done = 0 ORDER BY due IS NULL, due, id",
+        );
+        taskItems = tasks.map((t) => ({ id: `task:${t.id}`, label: t.title, hint: "Task" }));
+      } catch {
+        taskItems = [];
+      }
+      try {
+        const raw = await getKv("nerd_room_notes_v1");
+        const parsed: unknown = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          noteItems = parsed
+            .filter(
+              (n): n is { id: string; title: string } =>
+                !!n && typeof n === "object" && typeof (n as { id?: unknown }).id === "string" && typeof (n as { title?: unknown }).title === "string",
+            )
+            .map((n) => ({ id: `note:${n.id}`, label: n.title || "Untitled note", hint: "Note" }));
+        }
+      } catch {
+        noteItems = [];
+      }
+      if (active) setFound([...taskItems, ...noteItems]);
+    })();
     return () => {
       active = false;
     };
@@ -88,10 +164,20 @@ export default function App() {
   const [date, setDate] = useState(() => new Date());
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === "k") {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setPalette((p) => !p);
-      } else if (e.altKey && e.key >= "1" && e.key <= "5") {
+        if (paletteRef.current) dismissPalette();
+        else openPalette();
+      } else if (
+        !paletteRef.current &&
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        e.key >= "1" &&
+        e.key <= "5"
+      ) {
         e.preventDefault();
         setSection(SECTIONS[+e.key - 1].value);
       }
@@ -102,9 +188,30 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
       window.clearInterval(timer);
     };
+  }, [dismissPalette, openPalette]);
+  const clearNoteIntent = useCallback((seq: number) => {
+    setNoteIntent((cur) => (cur?.seq === seq ? null : cur));
   }, []);
-  const View = VIEWS[section];
+  const clearTaskIntent = useCallback((seq: number) => {
+    setTaskIntent((cur) => (cur?.seq === seq ? null : cur));
+  }, []);
   const current = SECTIONS.find((s) => s.value === section)!;
+  const renderWorkspace = () => {
+    switch (section) {
+      case "tasks": {
+        const TasksView = VIEWS.tasks;
+        return <TasksView key={visit} focusTask={taskIntent} onFocusHandled={clearTaskIntent} />;
+      }
+      case "whiteboard": {
+        const NerdView = VIEWS.whiteboard;
+        return <NerdView key={visit} intent={noteIntent} onIntentHandled={clearNoteIntent} />;
+      }
+      default: {
+        const View = VIEWS[section];
+        return <View key={visit} />;
+      }
+    }
+  };
   return (
     <MotionConfig reducedMotion="user">
       <div className="app-shell">
@@ -118,7 +225,7 @@ export default function App() {
             </span>
             <div>Prototype</div>
           </div>
-          <button aria-label="Search" title="Search (Ctrl K)" onClick={() => setPalette(true)} className="workspace-search">
+          <button aria-label="Search" title="Search (Ctrl K)" onClick={openPalette} className="workspace-search">
             <Icon name="search" size={17} />
             <span>Search</span>
             <kbd>Ctrl K</kbd>
@@ -156,43 +263,49 @@ export default function App() {
             tabIndex={-1}
             className={`workspace workspace-${section}`}
           >
-            <Suspense
-              fallback={
-                <div role="status" className="loading-state">
-                  Opening your workspace…
-                </div>
-              }
+            <WorkspaceErrorBoundary
+              resetKey={`${section}:${visit}`}
+              onRetry={() => setVisit((v) => v + 1)}
             >
-              <View key={visit} />
-            </Suspense>
+              <Suspense
+                fallback={
+                  <div role="status" className="loading-state">
+                    Opening your workspace…
+                  </div>
+                }
+              >
+                {renderWorkspace()}
+              </Suspense>
+            </WorkspaceErrorBoundary>
           </main>
         </div>
         <CommandPalette
+          key={paletteSession}
           className="command-surface"
           open={palette}
           items={[...ACTIONS, ...COMMANDS, ...found]}
           autoFocus
           placeholder="Go to a workspace, task, or note…"
           onSelect={(item) => {
+            lastFocused.current = null;
             if (item.id === "action:theme") {
               setAppearance({ ...appearance, theme: document.documentElement.dataset.theme === "dark" ? "light" : "dark" });
             } else if (item.id === "action:new-task") {
               setSection("tasks");
               setVisit((v) => v + 1); // remount so the title box autofocuses
             } else if (item.id === "action:new-note") {
-              remember("nerd_new", "1");
-              remember("nerd_view", "write");
+              setNoteIntent((prev) => ({ kind: "new", seq: (prev?.seq ?? 0) + 1 }));
               setSection("whiteboard");
-              setVisit((v) => v + 1);
             } else if (item.id.startsWith("note:")) {
-              remember("nerd_note", item.id.slice(5));
-              remember("nerd_view", "write");
+              setNoteIntent((prev) => ({ kind: "open", id: item.id.slice(5), seq: (prev?.seq ?? 0) + 1 }));
               setSection("whiteboard");
-              setVisit((v) => v + 1);
-            } else setSection(item.id.startsWith("task:") ? "tasks" : (item.id as Section));
+            } else if (item.id.startsWith("task:")) {
+              setTaskIntent((prev) => ({ id: Number(item.id.slice(5)), seq: (prev?.seq ?? 0) + 1 }));
+              setSection("tasks");
+            } else setSection(item.id as Section);
             setPalette(false);
           }}
-          onDismiss={() => setPalette(false)}
+          onDismiss={dismissPalette}
         />
       </div>
     </MotionConfig>

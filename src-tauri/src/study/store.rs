@@ -1,5 +1,6 @@
 use super::model::{
-    MAX_PAYLOAD, Result, StudyError, id, text, validate_interaction, validate_response,
+    MAX_PAYLOAD, Result, StudyError, deny_unknown_keys, id, json_values_equal, text,
+    validate_interaction, validate_response,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -15,51 +16,91 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        Self::init(Connection::open(path)?)
+        Self::init(Connection::open(path)?, true)
     }
     #[cfg(test)]
     pub fn open_memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, false)
     }
-    fn init(mut connection: Connection) -> Result<Self> {
+    fn init(mut connection: Connection, file_backed: bool) -> Result<Self> {
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "secure_delete", "ON")?;
-        // A separate migration table avoids changing the existing app's user_version.
-        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute_batch("CREATE TABLE IF NOT EXISTS study_migrations(version INTEGER PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS study_sessions(id TEXT PRIMARY KEY, document TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS study_versions(session_id TEXT NOT NULL REFERENCES study_sessions(id), revision INTEGER NOT NULL, document TEXT NOT NULL, PRIMARY KEY(session_id,revision));
-            CREATE TABLE IF NOT EXISTS study_requests(request_id TEXT PRIMARY KEY, operation TEXT NOT NULL, arguments TEXT NOT NULL, outcome TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS study_interactions(session_id TEXT NOT NULL REFERENCES study_sessions(id), response_id TEXT NOT NULL, block_id TEXT NOT NULL, definition TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(session_id,response_id,block_id));
-            INSERT OR IGNORE INTO study_migrations(version) VALUES (1);")?;
-        if tx.execute("INSERT OR IGNORE INTO study_migrations VALUES (2)", [])? == 1 {
-            tx.execute_batch(
-                "ALTER TABLE study_requests RENAME TO study_requests_v1;
-                 CREATE TABLE study_requests (
-                    request_id TEXT PRIMARY KEY, operation TEXT NOT NULL, arguments TEXT NOT NULL,
-                    outcome TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES study_sessions(id) ON DELETE CASCADE,
-                    created_at INTEGER NOT NULL
-                 );",
-            )?;
-            tx.execute(
-                "INSERT INTO study_requests(request_id,operation,arguments,outcome,session_id,created_at)
-                 SELECT request_id,operation,arguments,outcome,session_id,created_at FROM (
-                    SELECT r.request_id,r.operation,r.arguments,r.outcome,s.id AS session_id,
-                           unixepoch(json_extract(r.outcome,'$.updatedAt')) AS created_at,r.rowid AS sequence
-                    FROM study_requests_v1 r JOIN study_sessions s ON s.id=json_extract(r.outcome,'$.id')
-                    WHERE unixepoch(json_extract(r.outcome,'$.updatedAt')) > unixepoch()-?1
-                    ORDER BY r.rowid DESC LIMIT ?2
-                 ) ORDER BY sequence",
-                params![REQUEST_RETRY_SECONDS, REQUEST_RETRY_LIMIT],
-            )?;
-            tx.execute("DROP TABLE study_requests_v1", [])?;
+        if file_backed {
+            let mode: String = connection
+                .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+                .unwrap_or_default();
+            if !mode.eq_ignore_ascii_case("wal") {
+                let is_readonly = |e: &rusqlite::Error| {
+                    matches!(
+                        e,
+                        rusqlite::Error::SqliteFailure(err, _)
+                            if err.code == rusqlite::ErrorCode::ReadOnly
+                    )
+                };
+                if let Err(e) = connection.pragma_update(None, "journal_mode", "WAL")
+                    && !is_readonly(&e)
+                {
+                    return Err(e.into());
+                }
+                if let Err(e) = connection.pragma_update(None, "synchronous", "NORMAL")
+                    && !is_readonly(&e)
+                {
+                    return Err(e.into());
+                }
+            }
         }
-        tx.execute(
-            "DELETE FROM study_requests WHERE created_at <= unixepoch()-?1",
-            [REQUEST_RETRY_SECONDS],
+        // A separate migration table avoids changing the existing app's user_version.
+        let has_migrations: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='study_migrations')",
+            [],
+            |r| r.get(0),
         )?;
-        tx.commit()?;
+        let migrated = if has_migrations {
+            connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM study_migrations WHERE version=2)",
+                [],
+                |r| r.get(0),
+            )?
+        } else {
+            false
+        };
+        if !migrated {
+            let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS study_migrations(version INTEGER PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS study_sessions(id TEXT PRIMARY KEY, document TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS study_versions(session_id TEXT NOT NULL REFERENCES study_sessions(id), revision INTEGER NOT NULL, document TEXT NOT NULL, PRIMARY KEY(session_id,revision));
+                CREATE TABLE IF NOT EXISTS study_requests(request_id TEXT PRIMARY KEY, operation TEXT NOT NULL, arguments TEXT NOT NULL, outcome TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS study_interactions(session_id TEXT NOT NULL REFERENCES study_sessions(id), response_id TEXT NOT NULL, block_id TEXT NOT NULL, definition TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(session_id,response_id,block_id));
+                INSERT OR IGNORE INTO study_migrations(version) VALUES (1);")?;
+            if tx.execute("INSERT OR IGNORE INTO study_migrations VALUES (2)", [])? == 1 {
+                tx.execute_batch(
+                    "ALTER TABLE study_requests RENAME TO study_requests_v1;
+                     CREATE TABLE study_requests (
+                        request_id TEXT PRIMARY KEY, operation TEXT NOT NULL, arguments TEXT NOT NULL,
+                        outcome TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES study_sessions(id) ON DELETE CASCADE,
+                        created_at INTEGER NOT NULL
+                     );",
+                )?;
+                tx.execute(
+                    "INSERT INTO study_requests(request_id,operation,arguments,outcome,session_id,created_at)
+                     SELECT request_id,operation,arguments,outcome,session_id,created_at FROM (
+                        SELECT r.request_id,r.operation,r.arguments,r.outcome,s.id AS session_id,
+                               unixepoch(json_extract(r.outcome,'$.updatedAt')) AS created_at,r.rowid AS sequence
+                        FROM study_requests_v1 r JOIN study_sessions s ON s.id=json_extract(r.outcome,'$.id')
+                        WHERE unixepoch(json_extract(r.outcome,'$.updatedAt')) > unixepoch()-?1
+                        ORDER BY r.rowid DESC LIMIT ?2
+                     ) ORDER BY sequence",
+                    params![REQUEST_RETRY_SECONDS, REQUEST_RETRY_LIMIT],
+                )?;
+                tx.execute("DROP TABLE study_requests_v1", [])?;
+            }
+            tx.execute(
+                "DELETE FROM study_requests WHERE created_at <= unixepoch()-?1",
+                [REQUEST_RETRY_SECONDS],
+            )?;
+            tx.commit()?;
+        }
         Ok(Self { connection })
     }
     pub fn dispatch(&mut self, operation: &str, args: Value) -> Result<Value> {
@@ -69,6 +110,7 @@ impl Store {
         }
         match operation {
             "study_get_workspace" => {
+                deny_unknown_keys(&args, "arguments", &["sessionId"])?;
                 let sid = id(&args, "sessionId")?;
                 let tx = self.connection.transaction()?;
                 let session = load(&tx, sid)?;
@@ -82,21 +124,52 @@ impl Store {
                 Ok(json!({"session":session,"interactions":interactions,"canUndo":can_undo}))
             }
             "study_list_sessions" => {
-                let mut stmt = self.connection.prepare("SELECT document FROM study_sessions ORDER BY json_extract(document,'$.updatedAt') DESC,id")?;
-                let docs = stmt
-                    .query_map([], |r| r.get::<_, String>(0))?
+                deny_unknown_keys(&args, "arguments", &[])?;
+                let mut stmt = self.connection.prepare(
+                    "SELECT id, json_extract(document,'$.title'), json_extract(document,'$.revision'), json_extract(document,'$.createdAt'), json_extract(document,'$.updatedAt'), coalesce(json_array_length(document,'$.responses'), 0) FROM study_sessions ORDER BY json_extract(document,'$.updatedAt') DESC, id",
+                )?;
+                let summaries = stmt
+                    .query_map([], |r| {
+                        Ok(json!({
+                            "id": r.get::<_, String>(0)?,
+                            "title": r.get::<_, Option<String>>(1)?,
+                            "revision": r.get::<_, Option<u64>>(2)?,
+                            "createdAt": r.get::<_, Option<String>>(3)?,
+                            "updatedAt": r.get::<_, Option<String>>(4)?,
+                            "responseCount": r.get::<_, i64>(5)?,
+                        }))
+                    })?
                     .collect::<std::result::Result<Vec<_>, _>>()?;
-                docs.iter().map(|raw| { let d: Value = serde_json::from_str(raw)?; Ok(json!({"id":d["id"],"title":d["title"],"revision":d["revision"],"createdAt":d["createdAt"],"updatedAt":d["updatedAt"],"responseCount":d["responses"].as_array().map_or(0, Vec::len)})) }).collect::<Result<Vec<_>>>().map(Value::from)
+                Ok(Value::from(summaries))
             }
-            "study_get_session" => load(&self.connection, id(&args, "sessionId")?),
-            "study_list_notes" | "study_get_note" => self.notes(operation, &args),
+            "study_get_session" => {
+                deny_unknown_keys(&args, "arguments", &["sessionId"])?;
+                load(&self.connection, id(&args, "sessionId")?)
+            }
+            "study_list_notes" => {
+                deny_unknown_keys(&args, "arguments", &[])?;
+                self.notes(operation, &args)
+            }
+            "study_get_note" => {
+                deny_unknown_keys(&args, "arguments", &["noteId"])?;
+                self.notes(operation, &args)
+            }
             "study_get_interactions" => {
+                deny_unknown_keys(&args, "arguments", &["sessionId"])?;
                 let sid = id(&args, "sessionId")?;
                 load(&self.connection, sid)?;
                 read_interactions(&self.connection, sid)
             }
-            "study_set_interaction" => self.set_interaction(&args),
+            "study_set_interaction" => {
+                deny_unknown_keys(
+                    &args,
+                    "arguments",
+                    &["sessionId", "responseId", "blockId", "definition", "value"],
+                )?;
+                self.set_interaction(&args)
+            }
             "study_delete_session" => {
+                deny_unknown_keys(&args, "arguments", &["sessionId"])?;
                 let sid = id(&args, "sessionId")?;
                 let tx = self.connection.transaction()?;
                 for table in ["study_interactions", "study_versions"] {
@@ -109,6 +182,7 @@ impl Store {
                 Ok(json!({"deleted":true}))
             }
             "study_rename_session" => {
+                deny_unknown_keys(&args, "arguments", &["sessionId", "title"])?;
                 let sid = id(&args, "sessionId")?;
                 let title = text(&args, "title", 500, false)?;
                 // Title only: no revision bump, so agents' expectedRevision stays valid.
@@ -117,10 +191,22 @@ impl Store {
                 }
                 load(&self.connection, sid)
             }
-            "study_create_session"
-            | "study_append_response"
-            | "study_update_response"
-            | "study_undo" => self.mutate(operation, &args, &encoded),
+            "study_create_session" => {
+                deny_unknown_keys(&args, "arguments", &["title", "requestId", "response"])?;
+                self.mutate(operation, &args, &encoded)
+            }
+            "study_append_response" | "study_update_response" => {
+                deny_unknown_keys(
+                    &args,
+                    "arguments",
+                    &["sessionId", "expectedRevision", "requestId", "response"],
+                )?;
+                self.mutate(operation, &args, &encoded)
+            }
+            "study_undo" => {
+                deny_unknown_keys(&args, "arguments", &["sessionId", "expectedRevision", "requestId"])?;
+                self.mutate(operation, &args, &encoded)
+            }
             _ => Err(StudyError::new("unsupported", "Unknown study operation")),
         }
     }
@@ -143,13 +229,13 @@ impl Store {
             )
             .optional()?;
         if let Some((old_op, old_args, outcome)) = previous {
-            if old_op != op || serde_json::from_str::<Value>(&old_args)? != *args {
+            if old_op != op || !json_values_equal(&parse_stored_json(&old_args)?, args) {
                 return Err(StudyError::new(
                     "request_reused",
                     "requestId already belongs to a different request",
                 ));
             }
-            return Ok(serde_json::from_str(&outcome)?);
+            return parse_stored_json(&outcome);
         }
         let now: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
             r.get(0)
@@ -173,11 +259,14 @@ impl Store {
             )?;
         } else {
             let sid = id(args, "sessionId")?;
+            let expected = args["expectedRevision"].as_u64().ok_or_else(|| {
+                StudyError::invalid("expectedRevision", "Expected a non-negative integer")
+            })?;
             document = load(&tx, sid)?;
             let revision = document["revision"]
                 .as_u64()
                 .ok_or_else(|| StudyError::new("storage", "Invalid stored revision"))?;
-            if args["expectedRevision"].as_u64() != Some(revision) {
+            if expected != revision {
                 return Err(StudyError::conflict(revision));
             }
             let old = serde_json::to_string(&document)?;
@@ -187,7 +276,7 @@ impl Store {
                     StudyError::new("no_history", "No earlier version to restore")
                 })?;
                 let title = document["title"].take();
-                document = serde_json::from_str(&raw)?;
+                document = parse_stored_json(&raw)?;
                 document["title"] = title;
                 tx.execute(
                     "DELETE FROM study_versions WHERE session_id=?1 AND revision=?2",
@@ -234,7 +323,9 @@ impl Store {
                 .collect::<std::result::Result<Vec<_>, _>>()?
             };
             for (rid, bid, raw) in rows {
-                if find_block(&document, &rid, &bid) != Some(&serde_json::from_str::<Value>(&raw)?)
+                let stored_def = parse_stored_json(&raw)?;
+                if !find_block(&document, &rid, &bid)
+                    .is_some_and(|b| json_values_equal(b, &stored_def))
                 {
                     tx.execute("DELETE FROM study_interactions WHERE session_id=?1 AND response_id=?2 AND block_id=?3",params![sid,rid,bid])?;
                 }
@@ -279,7 +370,7 @@ impl Store {
         let document = load(&tx, sid)?;
         let block = find_block(&document, rid, bid)
             .ok_or_else(|| StudyError::new("conflict", "Block no longer exists"))?;
-        if *block != args["definition"] {
+        if !json_values_equal(block, &args["definition"]) {
             return Err(StudyError::new(
                 "conflict",
                 "Block changed; reload the session",
@@ -307,7 +398,7 @@ impl Store {
         } else {
             None
         };
-        let notes: Value = serde_json::from_str(raw.as_deref().unwrap_or("[]"))?;
+        let notes = parse_stored_json(raw.as_deref().filter(|s| !s.is_empty()).unwrap_or("[]"))?;
         let notes = notes
             .as_array()
             .ok_or_else(|| StudyError::new("storage", "Invalid notebook data"))?;
@@ -338,6 +429,9 @@ impl Store {
             .unwrap()
     }
 }
+fn parse_stored_json(raw: &str) -> Result<Value> {
+    serde_json::from_str(raw).map_err(|e| StudyError::new("storage", e.to_string()))
+}
 fn load(connection: &Connection, sid: &str) -> Result<Value> {
     let raw: Option<String> = connection
         .query_row(
@@ -346,8 +440,7 @@ fn load(connection: &Connection, sid: &str) -> Result<Value> {
             |r| r.get(0),
         )
         .optional()?;
-    serde_json::from_str(&raw.ok_or_else(|| StudyError::new("not_found", "Session not found"))?)
-        .map_err(Into::into)
+    parse_stored_json(&raw.ok_or_else(|| StudyError::new("not_found", "Session not found"))?)
 }
 fn read_interactions(connection: &Connection, sid: &str) -> Result<Value> {
     let mut stmt = connection.prepare(
@@ -363,7 +456,7 @@ fn read_interactions(connection: &Connection, sid: &str) -> Result<Value> {
             ))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    rows.into_iter().map(|(r,b,d,v)| Ok(json!({"responseId":r,"blockId":b,"definition":serde_json::from_str::<Value>(&d)?,"value":serde_json::from_str::<Value>(&v)?}))).collect::<Result<Vec<_>>>().map(Value::from)
+    rows.into_iter().map(|(r,b,d,v)| Ok(json!({"responseId":r,"blockId":b,"definition":parse_stored_json(&d)?,"value":parse_stored_json(&v)?}))).collect::<Result<Vec<_>>>().map(Value::from)
 }
 fn find_block<'a>(document: &'a Value, rid: &str, bid: &str) -> Option<&'a Value> {
     document["responses"]

@@ -1,5 +1,5 @@
 ﻿import { useState } from "react";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { invoke } from "@tauri-apps/api/core";
 import { backupDatabase } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { LoadingButton } from "./components/interior/loading-button";
@@ -124,7 +124,7 @@ export function Settings() {
           </LoadingButton>
           <p role="status" className="section-subtitle break-all">{backupStatus}</p>
           {backupPath && (
-            <button className={ghost} onClick={() => revealItemInDir(backupPath).catch((e) => setBackupStatus(`Could not open folder: ${e}`))}>
+            <button className={ghost} onClick={() => invoke("reveal_backup", { path: backupPath }).catch((e) => setBackupStatus(`Could not open folder: ${e}`))}>
               Show in folder
             </button>
           )}

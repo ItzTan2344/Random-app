@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { db, getKv, localDate, setKv, today, type Txn } from "./db";
+import { db, getKv, isValidIsoDate, setKv, today, type Txn } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
 import { ValueFlash } from "./components/interior/value-flash";
 import { ProgressBar } from "./components/interior/progress-bar";
-import { card, chip, field, ghost, primary } from "./ui";
+import { card, chip, field, ghost, primary, useToday } from "./ui";
 import { Icon } from "./components/Icon";
+
+const isValidMonth = (v: string) => {
+  if (!/^\d{4}-\d{2}$/.test(v)) return false;
+  const [y, m] = v.split("-").map(Number);
+  return y >= 1900 && y <= 9999 && m >= 1 && m <= 12;
+};
 
 const KINDS = [
   { value: "expense", label: "Expense" },
@@ -30,6 +36,9 @@ export function Money() {
   const [only, setOnly] = useState(""); // category filter for the history list
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
+  const budgetDirty = useRef(false);
+  const budgetSaveVersion = useRef(0);
+  const dateTouched = useRef(false);
   const monthLoaded = rows?.month === month;
   const txns = monthLoaded ? rows.txns : [];
 
@@ -77,7 +86,9 @@ export function Money() {
     );
   }, [month]);
   useEffect(() => {
-    getKv("money_budget").then(setBudget, () => {}); // the reload above already reports an unavailable database
+    getKv("money_budget").then((val) => {
+      if (!budgetDirty.current) setBudget(val);
+    }, () => {}); // the reload above already reports an unavailable database
   }, []);
 
   async function add(e: FormEvent) {
@@ -85,8 +96,8 @@ export function Money() {
     if (submitting.current) return;
     const n = Number(amount);
     const c = category.trim();
-    if (!Number.isSafeInteger(n) || !(n > 0) || !c || !/^\d{4}-\d{2}-\d{2}$/.test(date))
-      return setError("Enter a positive whole amount, category, and date.");
+    if (!Number.isSafeInteger(n) || !(n > 0) || !c || !isValidIsoDate(date))
+      return setError("Enter a positive whole amount, category, and valid date (1900–9999).");
     submitting.current = true;
     setSaving(true);
     try {
@@ -115,19 +126,28 @@ export function Money() {
     if (t.kind === "expense")
       byCategory.set(t.category, (byCategory.get(t.category) ?? 0) + t.amount);
   const top = [...byCategory].sort((a, b) => b[1] - a[1]);
-  const limit = Number(budget) > 0 ? Number(budget) : 0;
+  const parsedBudget = Number(budget.trim());
+  const limit = budget.trim() !== "" && Number.isSafeInteger(parsedBudget) && parsedBudget > 0 ? parsedBudget : 0;
   // A filter left over from another month simply stops applying.
   const active = txns.some((t) => t.category === only) ? only : "";
   const history = active ? txns.filter((t) => t.category === active) : txns;
   const toggle = (c: string) => setOnly(c === active ? "" : c);
-  const thisMonth = today().slice(0, 7);
+  const thisMonth = useToday().slice(0, 7);
   const chooseMonth = (next: string) => {
+    if (!isValidMonth(next)) return;
     selectedMonth.current = next;
     setMonth(next);
+    if (!dateTouched.current) {
+      setDate(next === thisMonth ? today() : `${next}-01`);
+    }
   };
   const shiftMonth = (n: number) => {
     const [y, m] = selectedMonth.current.split("-").map(Number);
-    chooseMonth(localDate(new Date(y, m - 1 + n, 1)).slice(0, 7));
+    const total = y * 12 + (m - 1) + n;
+    const rawYear = Math.floor(total / 12);
+    const ny = Math.max(1900, Math.min(9999, rawYear));
+    const nm = rawYear === ny ? (total % 12) + 1 : ny === 1900 ? 1 : 12;
+    chooseMonth(`${String(ny).padStart(4, "0")}-${String(nm).padStart(2, "0")}`);
   };
 
   return (
@@ -145,6 +165,8 @@ export function Money() {
           </button>
           <input
             type="month"
+            min="1900-01"
+            max="9999-12"
             value={month}
             onChange={(e) => e.target.value && chooseMonth(e.target.value)}
             aria-label="Month"
@@ -190,9 +212,23 @@ export function Money() {
               step="1"
               value={budget}
               onChange={(e) => {
-                setBudget(e.target.value);
-                setKv("money_budget", e.target.value).catch((err) =>
-                  setError(`Could not save: ${err}`),
+                const val = e.target.value;
+                budgetDirty.current = true;
+                setBudget(val);
+                const trimmed = val.trim();
+                const parsed = Number(trimmed);
+                if (trimmed !== "" && (!Number.isSafeInteger(parsed) || parsed <= 0)) {
+                  setError("Enter a positive whole number for the monthly budget.");
+                  return;
+                }
+                const version = ++budgetSaveVersion.current;
+                setKv("money_budget", trimmed).then(
+                  () => {
+                    if (version === budgetSaveVersion.current) setError("");
+                  },
+                  (err) => {
+                    if (version === budgetSaveVersion.current) setError(`Could not save: ${err}`);
+                  },
                 );
               }}
               placeholder="Set budget"
@@ -249,8 +285,13 @@ export function Money() {
           />
           <input
             type="date"
+            min="1900-01-01"
+            max="9999-12-31"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => {
+              dateTouched.current = true;
+              setDate(e.target.value);
+            }}
             aria-label="Date"
             required
             className={field}
@@ -330,7 +371,7 @@ export function Money() {
             </span>
             <HoldToConfirm
               duration={700}
-              confirmLabel="Deleted"
+              confirmLabel="Deleting…"
               onConfirm={() =>
                 run("DELETE FROM transactions WHERE id = $1", [t.id])
               }

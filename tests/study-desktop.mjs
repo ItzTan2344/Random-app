@@ -9,20 +9,25 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const browser = await chromium.connectOverCDP(process.env.STUDY_CDP_URL || 'http://127.0.0.1:9238');
-const page = browser.contexts()[0].pages().find(p => p.url().startsWith('http://tauri.localhost'));
-assert.ok(page, 'Open the desktop app before running this test');
 const clients = [];
 const probeRequests = [];
 const probe = createServer((req,res) => { probeRequests.push(req.url); res.end('probe'); });
-await new Promise(resolve => probe.listen(0,'127.0.0.1',resolve));
 try {
+  const page = browser.contexts()[0].pages().find(p => p.url().startsWith('http://tauri.localhost'));
+  assert.ok(page, 'Open the desktop app before running this test');
+  await new Promise(resolve => probe.listen(0,'127.0.0.1',resolve));
   await page.getByRole('button',{ name: 'Nerd room', exact:true }).click();
   await page.getByRole('button',{ name: 'Study sessions', exact:true }).click();
   if (process.env.STUDY_EXPECT_RESTART === '1') assert.equal(await page.locator('.study-connection > summary > span:last-child').textContent(),'Off','Agent connection starts disabled after restart');
-  await page.locator('.study-connection > summary').click();
+  const details = page.locator('.study-connection');
+  if (!(await details.evaluate(el => el.hasAttribute('open')))) {
+    await details.locator('> summary').click();
+  }
+  await details.locator('button:not([disabled])').waitFor();
   const enable = page.getByRole('button',{ name:'Enable agent connection',exact:true });
   if (await enable.count()) await enable.click();
-  await page.getByText('Available',{exact:true}).waitFor();
+  await page.getByRole('button',{ name:'Disconnect agents',exact:true }).waitFor();
+  await details.locator('summary').getByText(/\d+ agents? connected/).waitFor();
   const config = JSON.parse(await page.locator('.study-connection pre').textContent());
   const launch = config.mcpServers['prototype-study'];
   for (let i=0;i<2;i++) {
@@ -64,18 +69,22 @@ try {
     const image = document.createElement('img'); image.src=probeUrl+'/image'; document.body.appendChild(image);
     const child = document.createElement('iframe'); child.src=probeUrl+'/frame'; document.body.appendChild(child);
     const invoke = window.__TAURI_INTERNALS__?.invoke;
-    let ipcResult = 'absent';
+    let ipcResult = 'absent', sqlResult = 'absent';
     if(invoke) {
       ipcResult = await Promise.race([
         invoke('study_request',{operation:'study_set_interaction',arguments:{sessionId,responseId:'acceleration-lesson',blockId:'check',definition:quiz,value:0}}).then(()=> 'allowed',()=> 'blocked'),
         new Promise(resolve=>setTimeout(()=>resolve('unavailable'),500))
       ]);
-      void invoke('plugin:sql|execute',{db:'sqlite:app.db',query:"UPDATE study_interactions SET value='0' WHERE session_id=?1",values:[sessionId]}).catch(()=>{});
+      sqlResult = await Promise.race([
+        invoke('plugin:sql|execute',{db:'sqlite:app.db',query:"UPDATE study_interactions SET value='0' WHERE session_id=?1",values:[sessionId]}).then(()=> 'allowed',()=> 'blocked'),
+        new Promise(resolve=>setTimeout(()=>resolve('unavailable'),500))
+      ]);
     }
-    return {parentBlocked,fetchBlocked,storageBlocked,ipcResult,popupBlocked:window.open(probeUrl)===null};
+    return {parentBlocked,fetchBlocked,storageBlocked,ipcResult,sqlResult,popupBlocked:window.open(probeUrl)===null};
   },{probeUrl:`http://127.0.0.1:${probe.address().port}`,sessionId:session.id,quiz});
   assert.equal(checks.parentBlocked,true); assert.equal(checks.fetchBlocked,true); assert.equal(checks.storageBlocked,true); assert.equal(checks.popupBlocked,true);
   assert.notEqual(checks.ipcResult,'allowed');
+  assert.notEqual(checks.sqlResult,'allowed');
   const stored = await page.evaluate(async sessionId => window.__TAURI_INTERNALS__.invoke('study_request',{operation:'study_get_interactions',arguments:{sessionId}}),session.id);
   assert.equal(stored.find(i=>i.blockId==='check').value,1,'Artifact cannot write through app commands or the SQL plugin');
   // A second agent adds a follow-up while the view stays mounted.
@@ -95,7 +104,10 @@ try {
   console.log('PASS: real WebView2 renderer, all blocks, Mermaid, persisted quiz state, two MCP clients, revisions, retries, undo, live updates, and HTML isolation.');
   console.log(`Example session: ${session.id}`);
 } finally {
-  for (const client of clients) await client.close();
-  await new Promise(resolve=>probe.close(resolve));
-  await browser.close();
+  probe.closeAllConnections?.();
+  await Promise.allSettled([
+    ...clients.map(client => client.close()),
+    probe.listening ? new Promise(resolve=>probe.close(resolve)) : Promise.resolve(),
+    browser.close(),
+  ]);
 }

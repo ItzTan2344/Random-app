@@ -47,6 +47,8 @@ test("HTML gets scripts-only sandbox and a restrictive CSP before agent markup",
   const source = artifactDocument(html);
   expect(source.indexOf("Content-Security-Policy")).toBeLessThan(source.indexOf("window.example"));
   expect(source).toContain("connect-src 'none'");
+  expect(source).toContain("x-dns-prefetch-control");
+  expect(source).toContain("RTCPeerConnection");
   render(<StudyBlockView block={{ id: "h", type: "html", title: "Demo", html }} onStateChange={() => {}} />);
   const frame = await screen.findByTitle("Demo");
   expect(frame.getAttribute("sandbox")).toBe("allow-scripts");

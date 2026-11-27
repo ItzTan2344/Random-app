@@ -51,6 +51,39 @@ impl From<serde_json::Error> for StudyError {
 }
 pub type Result<T> = std::result::Result<T, StudyError>;
 
+pub fn json_values_equal(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(na), Value::Number(nb)) => match (na.as_f64(), nb.as_f64()) {
+            (Some(fa), Some(fb)) => fa == fb,
+            _ => na == nb,
+        },
+        (Value::Array(aa), Value::Array(ab)) => {
+            aa.len() == ab.len()
+                && aa
+                    .iter()
+                    .zip(ab.iter())
+                    .all(|(xa, xb)| json_values_equal(xa, xb))
+        }
+        (Value::Object(oa), Value::Object(ob)) => {
+            oa.len() == ob.len()
+                && oa
+                    .iter()
+                    .all(|(k, va)| ob.get(k).is_some_and(|vb| json_values_equal(va, vb)))
+        }
+        _ => a == b,
+    }
+}
+pub fn deny_unknown_keys(value: &Value, target: &str, allowed: &[&str]) -> Result<()> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| StudyError::invalid(target, "Expected a JSON object"))?;
+    for key in obj.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(StudyError::invalid(key, "Unknown field"));
+        }
+    }
+    Ok(())
+}
 pub fn text<'a>(value: &'a Value, field: &str, max: usize, empty: bool) -> Result<&'a str> {
     value
         .get(field)
@@ -76,6 +109,7 @@ pub fn number(value: &Value, field: &str) -> Result<f64> {
         .ok_or_else(|| StudyError::invalid(field, "Expected a finite number"))
 }
 pub fn validate_response(response: &Value) -> Result<()> {
+    deny_unknown_keys(response, "response", &["id", "title", "prompt", "blocks"])?;
     id(response, "id")?;
     text(response, "title", 500, false)?;
     if response.get("prompt").is_some() {
@@ -104,20 +138,29 @@ fn validate_block(block: &Value) -> Result<()> {
     id(block, "id")?;
     match text(block, "type", 30, false)? {
         "markdown" => {
+            deny_unknown_keys(block, "block", &["id", "type", "body"])?;
             text(block, "body", MAX_PAYLOAD, true)?;
         }
         "diagram" => {
+            deny_unknown_keys(block, "block", &["id", "type", "source"])?;
             text(block, "source", 262144, false)?;
         }
         "html" => {
+            deny_unknown_keys(block, "block", &["id", "type", "title", "html"])?;
             text(block, "title", 500, false)?;
             text(block, "html", 262144, false)?;
         }
         "reveal" => {
+            deny_unknown_keys(block, "block", &["id", "type", "label", "body"])?;
             text(block, "label", 500, false)?;
             text(block, "body", 262144, true)?;
         }
         "quiz" => {
+            deny_unknown_keys(
+                block,
+                "block",
+                &["id", "type", "question", "choices", "answer", "explanation"],
+            )?;
             text(block, "question", 8192, false)?;
             text(block, "explanation", 65536, true)?;
             let choices = block["choices"]
@@ -144,6 +187,22 @@ fn validate_block(block: &Value) -> Result<()> {
             }
         }
         "slider" => {
+            deny_unknown_keys(
+                block,
+                "block",
+                &[
+                    "id",
+                    "type",
+                    "label",
+                    "min",
+                    "max",
+                    "step",
+                    "value",
+                    "minLabel",
+                    "maxLabel",
+                    "description",
+                ],
+            )?;
             text(block, "label", 500, false)?;
             let min = number(block, "min")?;
             let max = number(block, "max")?;

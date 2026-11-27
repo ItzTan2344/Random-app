@@ -3,9 +3,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useStudySessions } from "./useStudySessions";
 
-const mock = vi.hoisted(() => ({ list: vi.fn(), workspace: vi.fn(), setInteraction: vi.fn(), subscribe: vi.fn(), listener: (_: unknown) => {} }));
+const mock = vi.hoisted(() => ({ list: vi.fn(), workspace: vi.fn(), setInteraction: vi.fn(), remove: vi.fn(), rename: vi.fn(), subscribe: vi.fn(), listener: (_: unknown) => {} }));
 vi.mock("./api", () => ({
-  studyApi: { list: mock.list, workspace: mock.workspace, setInteraction: mock.setInteraction },
+  studyApi: { list: mock.list, workspace: mock.workspace, setInteraction: mock.setInteraction, remove: mock.remove, rename: mock.rename },
   subscribeStudyChanges: mock.subscribe,
   errorMessage: (e: unknown) => String(e),
 }));
@@ -98,4 +98,42 @@ test("a workspace read started before a save completes cannot hide the committed
   mock.workspace.mockResolvedValue({ session: session(1), interactions: [interaction] });
   await act(async () => { stale({ session: session(1), interactions: [] }); });
   expect(result.current.interactions).toEqual([interaction]);
+});
+test("interaction errors are scoped per session and superseded slider writes coalesce", async () => {
+  const s1 = session(0);
+  const s2 = { ...session(0), id: "s2", title: "Second" };
+  mock.subscribe.mockImplementation(async (listener: typeof mock.listener) => { mock.listener = listener; return () => {}; });
+  mock.list.mockResolvedValue([{ ...s1, responseCount: 1 }, { ...s2, responseCount: 1 }]);
+  mock.workspace.mockImplementation(async (sid: string) => ({ session: sid === "s2" ? s2 : s1, interactions: [], canUndo: false }));
+
+  let rejectFirst!: (e: Error) => void;
+  mock.setInteraction
+    .mockImplementationOnce(() => new Promise((_, no) => { rejectFirst = no; }))
+    .mockResolvedValue({ saved: true });
+
+  const { result } = renderHook(useStudySessions);
+  await waitFor(() => expect(result.current.session?.id).toBe("s1"));
+
+  const slider = { id: "sl", type: "slider" as const, label: "Rate", min: 0, max: 10, step: 1, value: 0 };
+  act(() => {
+    result.current.setInteraction("r1", s1.responses[0].blocks[0], 1, "s1");
+    result.current.setInteraction("r1", slider, 2, "s1");
+    result.current.setInteraction("r1", slider, 3, "s1");
+    result.current.setInteraction("r1", slider, 8, "s1");
+  });
+  await waitFor(() => expect(rejectFirst).toBeTypeOf("function"));
+  await act(async () => { rejectFirst(Error("transient")); });
+  await waitFor(() => expect(result.current.error).toContain("transient"));
+  await waitFor(() => expect(mock.setInteraction).toHaveBeenCalledTimes(2));
+
+  // Only first (1) and latest coalesced slider value (8) should hit setInteraction.
+  expect(mock.setInteraction.mock.calls.map(c => c[3])).toEqual([1, 8]);
+
+  // Switching to s2 hides s1's draft error; refresh() does not re-submit s1's failed draft.
+  act(() => result.current.select("s2"));
+  await waitFor(() => expect(result.current.session?.id).toBe("s2"));
+  expect(result.current.error).toBe("");
+  const callsBeforeRefresh = mock.setInteraction.mock.calls.length;
+  await act(async () => { await result.current.refresh(); });
+  expect(mock.setInteraction.mock.calls.length).toBe(callsBeforeRefresh);
 });

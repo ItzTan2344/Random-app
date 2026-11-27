@@ -20,6 +20,7 @@ export function sessionMarkdown(session: StudySession): string {
       else if (b.type === "diagram") parts.push(["```mermaid", b.source, "```"].join(nl));
       else if (b.type === "quiz") parts.push([`**Q:** ${b.question}`, "", ...b.choices.map((c, i) => `${letter(i)}. ${c}`), "", `**Answer:** ${letter(b.answer)}. ${b.explanation}`].join(nl));
       else if (b.type === "reveal") parts.push(`**${b.label}**${nl}${nl}${b.body}`);
+      else if (b.type === "slider") parts.push([`**${b.label}** (${b.minLabel ?? b.min} – ${b.maxLabel ?? b.max})`, ...(b.description ? ["", b.description] : [])].join(nl));
       else if (b.type === "html") parts.push(`*[Interactive: ${b.title}]*`);
     }
   }
@@ -35,7 +36,7 @@ export function StudySessions() {
   async function create() {
     if (!title.trim()) return;
     setBusy(true);
-    try { const session = await studyApi.create(title.trim()); workspace.select(session.id); setTitle(""); void workspace.refreshList(); }
+    try { const session = await studyApi.create(title.trim()); workspace.hydrate(session); setTitle(""); void workspace.refreshList(); }
     catch (e) { workspace.setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
@@ -65,12 +66,26 @@ export function StudySessions() {
     catch (e) { workspace.setError(errorMessage(e)); }
   }
   async function copy(text: string | Promise<string>) {
-    try { await navigator.clipboard.writeText(await text); }
-    catch (e) { workspace.setError(`Copy failed: ${errorMessage(e)}`); }
+    try {
+      const value = typeof text === "string" ? text : await text;
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = value;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (!ok) throw new Error("Clipboard access denied");
+      }
+    } catch (e) { workspace.setError(`Copy failed: ${errorMessage(e)}`); }
   }
   const menuFor = (s: { id: string; title: string }) => [
     { id: "rename", label: "Rename…", onSelect: () => { setNewTitle(s.title); setRenaming(s); } },
-    { id: "markdown", label: "Copy as Markdown", onSelect: () => void copy(studyApi.get(s.id).then(sessionMarkdown)) },
+    { id: "markdown", label: "Copy as Markdown", onSelect: () => void copy(s.id === workspace.session?.id ? sessionMarkdown(workspace.session) : studyApi.get(s.id).then(sessionMarkdown)) },
     { id: "copy-id", label: "Copy ID for agent", onSelect: () => void copy(s.id) },
     { id: "sep", type: "separator" as const },
     { id: "delete", label: "Delete session", onSelect: () => { setDoomed(s); setAsking(true); } },
@@ -78,7 +93,7 @@ export function StudySessions() {
   const [doomed, setDoomed] = useState<{ id: string; title: string } | null>(null); // session awaiting delete confirmation
   const [asking, setAsking] = useState(false); // separate flag so the title survives the close animation
   async function remove() {
-    if (!doomed) return;
+    if (!doomed || busy) return;
     setAsking(false);
     setBusy(true);
     try { await workspace.remove(doomed.id); }
@@ -88,7 +103,7 @@ export function StudySessions() {
   async function undo() {
     if (!workspace.session || !workspace.canUndo) return;
     setBusy(true);
-    try { await studyApi.undo(workspace.session); await workspace.retry(); }
+    try { await studyApi.undo(workspace.session); await workspace.refresh(); }
     catch (e) { workspace.setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
@@ -96,7 +111,7 @@ export function StudySessions() {
   const { session, interactions, setInteraction } = workspace;
   const responses = useMemo(() => session?.responses.map(response => <article className="study-response" key={response.id}>{response.prompt && <blockquote className="study-prompt">{response.prompt}</blockquote>}<h3>{response.title}</h3><div className="study-blocks">{response.blocks.map(block => {
     const interaction = interactions.find(i => i.responseId === response.id && i.blockId === block.id && JSON.stringify(i.definition) === JSON.stringify(block));
-    return <StudyBlockView key={block.id} block={block} state={interaction?.value} onStateChange={value => setInteraction(response.id, block, value)} />;
+    return <StudyBlockView key={block.id} block={block} state={interaction?.value} onStateChange={value => setInteraction(response.id, block, value, session.id)} />;
   })}</div></article>), [session, interactions, setInteraction]);
   return <div className="study-workspace">
     <ConnectionPanel />
@@ -116,6 +131,6 @@ export function StudySessions() {
       <form onSubmit={e => { e.preventDefault(); void rename(); }}><input className={`${field} w-full`} aria-label="Session title" value={newTitle} onChange={e => setNewTitle(e.target.value)} maxLength={120} autoFocus /></form>
     </Modal>
     <Modal open={asking} onClose={() => setAsking(false)} title={`Delete “${doomed?.title}”?`} description="This can't be undone." showClose={false} maxWidth={360}
-      footer={<><button className={ghost} onClick={() => setAsking(false)}>Cancel</button><button className={primary} onClick={() => void remove()}>Delete session</button></>} />
+      footer={<><button className={ghost} onClick={() => setAsking(false)}>Cancel</button><button className={primary} disabled={busy} onClick={() => void remove()}>Delete session</button></>} />
   </div>;
 }

@@ -8,15 +8,23 @@ type Mode = keyof typeof MINUTES;
 function chime() {
   try {
     const audio = new AudioContext();
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      void audio.close().catch(() => {});
+    };
     const tone = audio.createOscillator();
     const volume = audio.createGain();
     tone.frequency.value = 660;
     volume.gain.setValueAtTime(0.15, audio.currentTime);
     volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 1.2);
     tone.connect(volume).connect(audio.destination);
+    void audio.resume().catch(() => {});
     tone.start();
     tone.stop(audio.currentTime + 1.2);
-    tone.onended = () => audio.close();
+    tone.onended = close;
+    window.setTimeout(close, 2000);
   } catch {
     // No audio device: the label change is the signal.
   }
@@ -25,28 +33,30 @@ function chime() {
 // Lives in the sidebar so it keeps running while you move between workspaces.
 export function FocusTimer() {
   const [mode, setMode] = useState<Mode>("focus");
-  const [left, setLeft] = useState(MINUTES.focus * 60); // seconds
+  const [leftMs, setLeftMs] = useState(MINUTES.focus * 60_000);
   const [end, setEnd] = useState<number | null>(null); // timestamp while running
 
   useEffect(() => {
     if (end === null) return;
     // Counting from the end time stays accurate when the window is throttled.
     const tick = () => {
-      const seconds = Math.max(0, Math.round((end - Date.now()) / 1000));
-      setLeft(seconds);
-      if (seconds > 0) return;
+      const rem = Math.max(0, end - Date.now());
+      setLeftMs(rem);
+      if (rem > 0) return;
+      window.clearInterval(timer);
       const next: Mode = mode === "focus" ? "break" : "focus";
       chime();
       setEnd(null);
       setMode(next);
-      setLeft(MINUTES[next] * 60);
+      setLeftMs(MINUTES[next] * 60_000);
     };
     const timer = window.setInterval(tick, 500);
     return () => window.clearInterval(timer);
   }, [end, mode]);
 
+  const left = Math.ceil(leftMs / 1000);
   const clock = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
-  const fresh = end === null && left === MINUTES[mode] * 60;
+  const fresh = end === null && leftMs === MINUTES[mode] * 60_000;
   return (
     <div className="sidebar-note">
       <span>{mode === "focus" ? "FOCUS TIMER" : "TAKE A BREAK"}</span>
@@ -56,7 +66,14 @@ export function FocusTimer() {
       <div>
         <button
           className={ghost}
-          onClick={() => setEnd(end === null ? Date.now() + left * 1000 : null)}
+          onClick={() => {
+            if (end === null) {
+              setEnd(Date.now() + leftMs);
+            } else {
+              setLeftMs(Math.max(0, end - Date.now()));
+              setEnd(null);
+            }
+          }}
         >
           {end !== null ? "Pause" : fresh ? "Start" : "Resume"}
         </button>
@@ -65,7 +82,7 @@ export function FocusTimer() {
             className={ghost}
             onClick={() => {
               setEnd(null);
-              setLeft(MINUTES[mode] * 60);
+              setLeftMs(MINUTES[mode] * 60_000);
             }}
           >
             Reset
@@ -77,7 +94,7 @@ export function FocusTimer() {
             onClick={() => {
               const next: Mode = mode === "focus" ? "break" : "focus";
               setMode(next);
-              setLeft(MINUTES[next] * 60);
+              setLeftMs(MINUTES[next] * 60_000);
             }}
           >
             {mode === "focus" ? "Break" : "Focus"}

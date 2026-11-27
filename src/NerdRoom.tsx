@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getKv, setKv } from "./db";
 import { Whiteboard } from "./Whiteboard";
 import { NotePreview } from "./NotePreview";
@@ -11,8 +11,15 @@ const KEY = "nerd_room_notes_v1";
 const VIEWS = ["write", "preview", "board", "sessions"] as const;
 type View = (typeof VIEWS)[number];
 const welcome = (): Note => ({ id: crypto.randomUUID(), title: "Welcome to Nerd room", body: "# A little room to understand\n\nA notebook for things you're learning. Write freely, connect ideas, and sketch when words aren't enough.\n\n## Make yourself at home\n\n- Create a note for each topic\n- Connect ideas with [[linked notes]]\n- Use **bold**, *italics*, lists, and fenced code blocks\n- Switch to **Preview** to read your notes\n- Open **Sketch board** for handwritten work\n\n## Draw with text\n\nUse a fenced `mermaid` block to turn an idea into a diagram:\n\n```mermaid\nflowchart LR\n  Question --> Explore\n  Explore --> Understand\n  Understand --> Question\n```\n\n> Want a tutor? Open **Study sessions** and connect an agent.\n" });
+const stripCode = (md: string) => md.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");
 
-export function NerdRoom() {
+export function NerdRoom({
+  intent,
+  onIntentHandled,
+}: {
+  intent?: { kind: "new" | "open"; id?: string; seq: number } | null;
+  onIntentHandled?: (seq: number) => void;
+}) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [selected, setSelected] = useState("");
   const [ready, setReady] = useState(false);
@@ -23,23 +30,12 @@ export function NerdRoom() {
   useEffect(() => remember("nerd_view", view), [view]);
   useEffect(() => { if (selected) remember("nerd_note", selected); }, [selected]);
   const revision = useRef(0);
-  useEffect(() => {
-    let active = true;
-    getKv(KEY).then(raw => {
-      const data: unknown = raw ? JSON.parse(raw) : [welcome()];
-      if (!Array.isArray(data) || !data.every(n => n && typeof n.id === "string" && typeof n.title === "string" && typeof n.body === "string")) throw new Error("Invalid notes data");
-      if (!active) return;
-      setReady(true); setStatus("Saved locally");
-      if (recall("nerd_new")) { // "New note" from the command palette
-        remember("nerd_new", "");
-        const fresh = { id: crypto.randomUUID(), title: "Untitled note", body: "" };
-        update([...data, fresh]); setSelected(fresh.id); setView("write");
-      } else { setNotes(data); setSelected(data.find(n => n.id === recall("nerd_note"))?.id || data[0]?.id || ""); }
-    }).catch(e => { if (active) { setError(`Could not load notes. Open the desktop app to use local storage. ${e}`); setStatus("Notes unavailable"); } });
-    return () => { active = false; };
-  }, []);
-  function update(next: Note[]) {
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const handledIntent = useRef<number | null>(null);
+  const update = useCallback((next: Note[]) => {
     setNotes(next);
+    notesRef.current = next;
     setStatus("Saving…");
     const version = ++revision.current;
     void setKv(KEY, JSON.stringify(next)).then(() => {
@@ -47,17 +43,56 @@ export function NerdRoom() {
     }, e => {
       if (version === revision.current) { setStatus("Not saved"); setError(`Could not save notes: ${e}`); }
     });
-  }
+  }, []);
+  useEffect(() => {
+    let active = true;
+    remember("nerd_new", "");
+    getKv(KEY).then(raw => {
+      const data: unknown = raw ? JSON.parse(raw) : [welcome()];
+      if (!Array.isArray(data) || !data.every(n => n && typeof n.id === "string" && typeof n.title === "string" && typeof n.body === "string")) throw new Error("Invalid notes data");
+      if (!active) return;
+      notesRef.current = data;
+      setNotes(data);
+      setSelected(data.find(n => n.id === recall("nerd_note"))?.id || data[0]?.id || "");
+      setReady(true); setStatus("Saved locally");
+    }).catch(e => { if (active) { setError(`Could not load notes. Open the desktop app to use local storage. ${e}`); setStatus("Notes unavailable"); } });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (!ready || !intent || handledIntent.current === intent.seq) return;
+    handledIntent.current = intent.seq;
+    if (intent.kind === "new") {
+      const fresh = { id: crypto.randomUUID(), title: "Untitled note", body: "" };
+      update([...notesRef.current, fresh]);
+      setSelected(fresh.id);
+      setView("write");
+      setQuery("");
+    } else if (intent.kind === "open" && intent.id) {
+      if (notesRef.current.some(n => n.id === intent.id)) {
+        setSelected(intent.id);
+        setView("write");
+      }
+    }
+    onIntentHandled?.(intent.seq);
+  }, [ready, intent, onIntentHandled, update]);
   const note = notes.find(n => n.id === selected);
   function create(title = "Untitled note") {
     const next = { id: crypto.randomUUID(), title, body: "" };
-    update([...notes, next]); setSelected(next.id); setView("write"); setQuery("");
+    update([...notesRef.current, next]); setSelected(next.id); setView("write"); setQuery("");
   }
-  function openNote(title: string) {
-    const found = notes.find(n => n.title.trim().toLowerCase() === title.toLowerCase());
-    if (found) { setSelected(found.id); setView("preview"); } else create(title);
-  }
-  const backlinks = note ? notes.filter(n => n.id !== note.id && [...n.body.matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]+)?\]\]/g)].some(m => m[1].trim().toLowerCase() === note.title.trim().toLowerCase())) : [];
+  const openNote = useCallback((rawTitle: string) => {
+    const title = rawTitle.trim();
+    if (!title) return;
+    const current = notesRef.current;
+    const found = current.find(n => n.title.trim().toLowerCase() === title.toLowerCase());
+    if (found) { setSelected(found.id); setView("preview"); }
+    else {
+      const next = { id: crypto.randomUUID(), title, body: "" };
+      update([...current, next]); setSelected(next.id); setView("write"); setQuery("");
+    }
+  }, [update]);
+  const targetTitle = note?.title.trim().toLowerCase() ?? "";
+  const backlinks = note && targetTitle ? notes.filter(n => n.id !== note.id && [...stripCode(n.body).matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g)].some(m => m[1].trim().toLowerCase() === targetTitle)) : [];
   return <section className={`nerd-room ${view === "sessions" ? "nerd-room-sessions" : ""}`}>
     <aside className="nerd-shelf">
       <div className="nerd-shelf-heading"><span>YOUR NOTES</span><button className={ghost} disabled={!ready} onClick={() => create()} aria-label="Create note">+ New</button></div>

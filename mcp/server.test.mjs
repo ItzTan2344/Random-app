@@ -12,16 +12,27 @@ test('stdio MCP initializes, advertises typed tools, forwards operations and han
   const dir = await mkdtemp(join(tmpdir(), 'prototype-mcp-'));
   const path = join(dir, 'connection.json');
   const received = [];
+  let serverError;
+  let forceNonJson = false;
   const server = createServer(async (req, res) => {
-    assert.equal(req.headers.authorization, 'Bearer testing');
-    const chunks = []; for await (const chunk of req) chunks.push(chunk);
-    const envelope = JSON.parse(Buffer.concat(chunks)); if (envelope.operation !== 'study_ping') received.push(envelope); assert.equal(typeof envelope.clientId, 'string');
-    res.setHeader('content-type', 'application/json');
-    if (envelope.operation === 'study_get_session') {
-      res.statusCode = 400; res.end(JSON.stringify({ code: 'not_found', message: 'Session not found' }));
-    } else if (envelope.operation === 'study_update_response') {
-      res.statusCode = 400; res.end(JSON.stringify({ code: 'conflict', message: 'Read the session again', currentRevision: 3 }));
-    } else res.end(JSON.stringify(envelope.operation === 'study_list_sessions' ? [] : { id: 's1', revision: 0 }));
+    try {
+      assert.equal(req.headers.authorization, 'Bearer testing');
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      const envelope = JSON.parse(Buffer.concat(chunks)); if (envelope.operation !== 'study_ping') received.push(envelope); assert.equal(typeof envelope.clientId, 'string');
+      if (forceNonJson) {
+        res.statusCode = 404; res.setHeader('content-type', 'text/html'); res.end('<html>Not Found</html>'); return;
+      }
+      res.setHeader('content-type', 'application/json');
+      if (envelope.operation === 'study_get_session') {
+        res.statusCode = 400; res.end(JSON.stringify({ code: 'not_found', message: 'Session not found' }));
+      } else if (envelope.operation === 'study_update_response') {
+        res.statusCode = 400; res.end(JSON.stringify({ code: 'conflict', message: 'Read the session again', currentRevision: 3 }));
+      } else res.end(JSON.stringify(envelope.operation === 'study_list_sessions' ? [] : { id: 's1', revision: 0 }));
+    } catch (err) {
+      serverError = err;
+      res.statusCode = 500;
+      res.end(JSON.stringify({ code: 'connection', message: String(err) }));
+    }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   await writeFile(path, JSON.stringify({ apiVersion: 1, url: `http://127.0.0.1:${server.address().port}/v1`, token: 'testing' }));
@@ -34,8 +45,16 @@ test('stdio MCP initializes, advertises typed tools, forwards operations and han
     assert.equal(tools.find(t => t.name === 'study_append_response').inputSchema.properties.response.properties.blocks.items.oneOf.length, 6);
     const list = await client.callTool({ name: 'study_list_sessions', arguments: {} });
     assert.deepEqual(JSON.parse(list.content[0].text), []);
-    for (const name of ['study_create_session','study_append_response','study_update_response','study_undo','study_list_notes','study_get_note']) {
-      const args = { title: 'Topic', requestId: 'r1', sessionId: 's1', noteId: 'n1', expectedRevision: 0, response: { id: 'r1', title: 'Hello', blocks: [] } };
+    const response = { id: 'r1', title: 'Hello', blocks: [] };
+    const toolArgs = {
+      study_create_session: { title: 'Topic', requestId: 'r1', response },
+      study_append_response: { sessionId: 's1', expectedRevision: 0, requestId: 'r1', response },
+      study_update_response: { sessionId: 's1', expectedRevision: 0, requestId: 'r1', response },
+      study_undo: { sessionId: 's1', expectedRevision: 0, requestId: 'r1' },
+      study_list_notes: {},
+      study_get_note: { noteId: 'n1' },
+    };
+    for (const [name, args] of Object.entries(toolArgs)) {
       const result = await client.callTool({ name, arguments: args });
       assert.equal(result.isError === true, name === 'study_update_response');
     }
@@ -44,6 +63,27 @@ test('stdio MCP initializes, advertises typed tools, forwards operations and han
     assert.equal(JSON.parse(missing.content[0].text).code, 'not_found');
     assert.equal(received[0].apiVersion, 1);
     assert.equal(received[0].operation, 'study_list_sessions');
+
+    const unknownTool = await client.callTool({ name: 'study_delete_session', arguments: {} });
+    assert.equal(unknownTool.isError, true);
+    assert.equal(JSON.parse(unknownTool.content[0].text).code, 'unsupported');
+
+    const tooLarge = await client.callTool({ name: 'study_append_response', arguments: { sessionId: 's1', expectedRevision: 0, requestId: 'big', response: { id: 'r', title: 'T', blocks: [{ id: 'b', type: 'markdown', body: 'x'.repeat(2 * 1024 * 1024) }] } } });
+    assert.equal(tooLarge.isError, true);
+    assert.equal(JSON.parse(tooLarge.content[0].text).code, 'validation');
+
+    forceNonJson = true;
+    const nonJson = await client.callTool({ name: 'study_list_sessions', arguments: {} });
+    assert.equal(nonJson.isError, true);
+    assert.match(JSON.parse(nonJson.content[0].text).message, /HTTP 404/);
+    forceNonJson = false;
+
+    await writeFile(path, JSON.stringify({ apiVersion: 1, url: `http://127.0.0.1:${server.address().port}/v1`, token: 'testing', pid: 99999999 }));
+    const beforeDeadPid = received.length;
+    const deadPid = await client.callTool({ name: 'study_list_sessions', arguments: {} });
+    assert.equal(deadPid.isError, true);
+    assert.equal(received.length, beforeDeadPid);
+
     await writeFile(path, '{}');
     const offline = await client.callTool({ name: 'study_list_sessions', arguments: {} });
     assert.equal(offline.isError, true);
@@ -52,9 +92,13 @@ test('stdio MCP initializes, advertises typed tools, forwards operations and han
     const invalid = await client.callTool({ name: 'study_list_sessions', arguments: {} });
     assert.equal(invalid.isError, true);
     assert.match(invalid.content[0].text, /loopback|127.0.0.1/i);
+    assert.ifError(serverError);
   } finally {
-    await client.close();
-    await new Promise(resolve => server.close(resolve));
-    await rm(dir, { recursive: true, force: true });
+    server.closeAllConnections?.();
+    await Promise.allSettled([
+      client.close(),
+      new Promise(resolve => server.close(resolve)),
+      rm(dir, { recursive: true, force: true }),
+    ]);
   }
 });

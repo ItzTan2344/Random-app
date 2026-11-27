@@ -22,7 +22,7 @@ Example for this source checkout; the app supplies the actual paths for an insta
       "args": [
         "D:\\Game\\prototype_app\\mcp\\dist\\server.mjs",
         "--connection",
-        "C:\\Users\\DO MINH TAN\\AppData\\Roaming\\dev.prototype.app\\agent-connection.json"
+        "C:\\Users\\you\\AppData\\Roaming\\dev.prototype.app\\agent-connection.json"
       ]
     }
   }
@@ -168,7 +168,7 @@ Use a self-contained HTML document or fragment with inline CSS, JavaScript, SVG,
 
 HTML runs in an opaque scripts-only iframe served by a separate Tauri protocol, with a restrictive document policy. The host's script policy stays unchanged. WebView2 injects a Tauri namespace into subframes, but desktop checks verified that the artifact cannot use it to write through app commands or the SQL plugin. Generated code cannot access the parent document or make external network requests. A CPU-heavy script can still make the WebView unresponsive; this is not a separate operating-system process sandbox.
 
-Limits: 2 MiB per bridge request, 100 blocks per response, 256 KiB per HTML block, 16 MiB per saved session, 128 simultaneously open visuals. Use smaller sessions when you reach a limit.
+Limits (measured in UTF-8 bytes for text): 2 MiB per bridge request and Markdown block, 100 blocks per response, 256 KiB per HTML, diagram, or reveal block, 16 MiB per saved session, 128 simultaneously open visuals. Use smaller sessions when you reach a limit.
 
 ## Desktop connection lifecycle and troubleshooting
 

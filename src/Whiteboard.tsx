@@ -17,6 +17,9 @@ export function Whiteboard() {
   const [ready, setReady] = useState(false);
   const undo = useRef<ImageData[]>([]);
   const last = useRef<{ x: number; y: number } | null>(null);
+  const activePointer = useRef<number | null>(null);
+  const saveRevision = useRef(0);
+  const mounted = useRef(true);
   const [color, setColor] = useState(COLORS[0]);
   const [size, setSize] = useState(4);
   const [error, setError] = useState("");
@@ -35,15 +38,18 @@ export function Whiteboard() {
 
   async function save() {
     if (!loaded.current || !canvas.current) return;
+    const rev = ++saveRevision.current;
     try {
-      await setKv("whiteboard", canvas.current!.toDataURL("image/png"));
+      await setKv("whiteboard", canvas.current.toDataURL("image/png"));
+      if (mounted.current && rev === saveRevision.current) setError("");
     } catch (e) {
-      setError(`Could not save board: ${e}`);
+      if (mounted.current && rev === saveRevision.current) setError(`Could not save board: ${e}`);
     }
   }
 
   useEffect(() => {
     let active = true;
+    mounted.current = true;
     loaded.current = false;
     fill();
     getKv("whiteboard")
@@ -59,14 +65,18 @@ export function Whiteboard() {
         img.onerror = () => { if (active) setError("Could not load saved board. Drawing is disabled to protect the original."); };
         img.src = src;
       })
-      .catch((e) =>
-        setError(`Database unavailable (run inside the desktop app): ${e}`),
-      );
+      .catch((e) => {
+        if (active) setError(`Database unavailable (run inside the desktop app): ${e}`);
+      });
 
     const onKey = (e: KeyboardEvent) => {
       if (
-        loaded.current && e.ctrlKey &&
-        e.key === "z" &&
+        loaded.current &&
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === "z" &&
+        last.current === null &&
         !(
           e.target instanceof HTMLInputElement ||
           e.target instanceof HTMLTextAreaElement
@@ -74,17 +84,29 @@ export function Whiteboard() {
       ) {
         const prev = undo.current.pop();
         if (prev) {
+          e.preventDefault();
           ctx().putImageData(prev, 0, 0);
-          save();
+          void save();
         }
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => { active = false; loaded.current = false; window.removeEventListener("keydown", onKey); };
+    return () => {
+      if (last.current !== null) {
+        last.current = null;
+        activePointer.current = null;
+        void save();
+      }
+      active = false;
+      mounted.current = false;
+      loaded.current = false;
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
 
   const point = (e: React.PointerEvent) => {
     const r = canvas.current!.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
     return {
       x: ((e.clientX - r.left) / r.width) * W,
       y: ((e.clientY - r.top) / r.height) * H,
@@ -92,16 +114,21 @@ export function Whiteboard() {
   };
 
   function down(e: React.PointerEvent) {
-    if (!loaded.current) return;
-    canvas.current!.setPointerCapture(e.pointerId);
+    if (!loaded.current || activePointer.current !== null || e.button > 0) return;
+    const pid = typeof e.pointerId === "number" ? e.pointerId : 0;
+    activePointer.current = pid;
+    canvas.current!.setPointerCapture(pid);
     rememberBoard();
-    last.current = point(e);
-    move(e);
+    const p = point(e);
+    last.current = p ?? { x: 0, y: 0 };
+    if (p) move(e);
   }
 
   function move(e: React.PointerEvent) {
-    if (!last.current) return;
+    const pid = typeof e.pointerId === "number" ? e.pointerId : 0;
+    if (!last.current || activePointer.current !== pid) return;
     const p = point(e);
+    if (!p) return;
     const c = ctx();
     c.strokeStyle = color;
     c.lineWidth =
@@ -117,10 +144,12 @@ export function Whiteboard() {
     last.current = p;
   }
 
-  function up() {
-    if (!last.current) return;
+  function up(e: React.PointerEvent) {
+    const pid = typeof e.pointerId === "number" ? e.pointerId : 0;
+    if (!last.current || activePointer.current !== pid) return;
     last.current = null;
-    save();
+    activePointer.current = null;
+    void save();
   }
 
   const swatch = (c: string, label: string) => (
@@ -191,6 +220,8 @@ export function Whiteboard() {
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={up}
+          onLostPointerCapture={up}
+          onContextMenu={(e) => e.preventDefault()}
           aria-label="Drawing canvas. Draw with a mouse, touch, or pen."
           className="w-full touch-none rounded-b-[12px] border border-stone-200/80 bg-white shadow-[0_1px_2px_rgba(28,25,23,0.05)] dark:border-white/[0.1]"
           style={{ cursor: "crosshair" }}
