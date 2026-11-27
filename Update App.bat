@@ -24,6 +24,9 @@ if errorlevel 1 (
 )
 
 echo Building the desktop app and its bundled study adapter...
+rem Favor quick rebuilds for local updates. Cargo caches dependencies after the first build.
+set "CARGO_PROFILE_RELEASE_LTO=false"
+set "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
 call npm run tauri build -- --bundles nsis
 if errorlevel 1 goto failed
 
