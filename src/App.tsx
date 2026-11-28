@@ -115,12 +115,13 @@ export default function App() {
   const openPalette = useCallback(() => {
     lastFocused.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setPaletteSession((s) => s + 1);
     setFound([]);
     setPalette(true);
   }, []);
   const dismissPalette = useCallback(() => {
     setPalette(false);
+    // Remove exiting commands from keyboard and assistive technology immediately.
+    setPaletteSession((s) => s + 1);
     const prev = lastFocused.current;
     lastFocused.current = null;
     requestAnimationFrame(() => {
@@ -305,7 +306,7 @@ export default function App() {
               setTaskIntent({ id: Number(item.id.slice(5)), seq: ++intentSequence.current });
               setSection("tasks");
             } else setSection(item.id as Section);
-            setPalette(false);
+            dismissPalette();
           }}
           onDismiss={dismissPalette}
         />

@@ -114,3 +114,13 @@ test("workspace preferences survive reopening and reset to the original defaults
   expect(screen.getByRole("radio", { name: "Monday" }).getAttribute("aria-checked")).toBe("true");
   expect((screen.getByRole("checkbox", { name: /Timer sound/ }) as HTMLInputElement).checked).toBe(true);
 });
+
+test("Escape removes palette commands immediately and returns focus", async () => {
+  render(<App />);
+  const search = screen.getByRole("button", { name: "Search" });
+  search.focus();
+  fireEvent.click(search);
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Command palette" }), { key: "Escape" });
+  expect(screen.queryByRole("listbox", { name: "Command palette" })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(search));
+});
