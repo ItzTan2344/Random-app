@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { dueLabel, isValidIsoDate, readWorkspaceData, today, toggleTask, writeWorkspaceData, type Task } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
@@ -77,7 +77,7 @@ export function Tasks({
     );
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focusTask || !tasks) return;
     if (filter !== ALL) {
       setFilter(ALL);
@@ -264,7 +264,7 @@ export function Tasks({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="New task…"
-              autoFocus
+              autoFocus={!focusTask}
               aria-label="Task title"
               className={`${field} task-title min-w-0 w-full`}
             />
