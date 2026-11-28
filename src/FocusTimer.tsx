@@ -71,7 +71,9 @@ export function FocusTimer() {
             if (end === null) {
               setEnd(Date.now() + leftMs);
             } else {
-              setLeftMs(Math.max(0, end - Date.now()));
+              const remaining = end - Date.now();
+              if (remaining <= 0) return;
+              setLeftMs(remaining);
               setEnd(null);
             }
           }}

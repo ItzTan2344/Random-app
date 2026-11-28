@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Calendar } from "./Calendar";
+import { FocusTimer } from "./FocusTimer";
 import { Money } from "./Money";
 import { NerdRoom } from "./NerdRoom";
 import { Tasks } from "./Tasks";
@@ -59,6 +60,20 @@ test("a failed older note write cannot discard the latest draft or report it sav
   first.unmount();
   render(<NerdRoom />);
   expect((await screen.findByLabelText("Note Markdown") as HTMLTextAreaElement).value).toBe("Draft B");
+});
+
+test("pausing past the focus deadline does not stall the timer at zero", () => {
+  vi.useFakeTimers();
+  try {
+    render(<FocusTimer />);
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    vi.setSystemTime(Date.now() + 25 * 60_000);
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.getByRole("timer", { name: "break time left" }).textContent).toBe("05:00");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("Money discards a slow result from the previously selected month", async () => {

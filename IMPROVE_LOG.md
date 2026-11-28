@@ -23,3 +23,10 @@ Next: fix palette dismissal before attempting another workspace change.
 Candidates: remove exiting commands immediately (prevent interaction with a closed palette), restore focus after toggling the theme (resume the previous keyboard task), defer Mermaid warming (reduce idle startup work).
 Kept: dismissing or selecting a command now removes the palette immediately, trading the exit animation for immediate keyboard and accessibility cleanup. A new regression covers Escape and focus restoration. The first gate timed out in the existing Settings test. With the preview tab closed and one Vitest worker, the build and all 55 JavaScript tests passed.
 Next: test the focus timer around its deadline.
+
+## 5. Let an expired focus timer finish
+Candidates: prevent a late Pause from stalling at zero (the break becomes available), announce mode changes (support muted and screen-reader use), remember a running timer across restarts (resume after reopening).
+Kept: once the deadline has elapsed, Pause leaves the timer running so its next tick can finish the session. A fake-clock regression reproduced the stall and passed with the fix. The build, 10 Node tests and 46 Vitest tests passed with one Vitest worker.
+Next time: revisit Calendar task counts and Notes search feedback in a fresh run. No user decision required for this run.
+
+Browser smoke checks covered palette commands, calendar navigation, the Notes search field, and timer controls. Browser mode lacks Tauri storage. Native desktop and live screen-reader behavior were not exercised. Commits used a command-scoped Codex identity because Git had no author configured.
