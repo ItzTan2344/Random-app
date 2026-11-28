@@ -75,7 +75,7 @@ You can also create an empty session in the app and tell the agent its title. Th
 | Tool | Purpose |
 | --- | --- |
 | `study_list_sessions` | Find sessions and current revisions |
-| `study_get_session` | Read the full saved document |
+| `study_get_session` | Read the full saved document or pass `responseIndex` to read one teaching turn by its zero-based index |
 | `study_create_session` | Create a titled session, optionally with its first response |
 | `study_append_response` | Append a complete response |
 | `study_update_response` | Replace a response by its existing ID |
@@ -169,6 +169,8 @@ Use a self-contained HTML document or fragment with inline CSS, JavaScript, SVG,
 HTML runs in an opaque scripts-only iframe served by a separate Tauri protocol, with a restrictive document policy. The host's script policy stays unchanged. WebView2 injects a Tauri namespace into subframes, but desktop checks verified that the artifact cannot use it to write through app commands or the SQL plugin. Generated code cannot access the parent document or make external network requests. A CPU-heavy script can still make the WebView unresponsive; this is not a separate operating-system process sandbox.
 
 Limits (measured in UTF-8 bytes for text): 2 MiB per bridge request and Markdown block, 100 blocks per response, 256 KiB per HTML, diagram, or reveal block, 16 MiB per saved session, 128 simultaneously open visuals. Use smaller sessions when you reach a limit.
+
+For sessions too large for one MCP reply, read individual teaching turns with `study_get_session` and `responseIndex`. Each reply includes the session revision and `responseCount`. A successful mutation whose full reply exceeds the transport limit returns session metadata with `responsesOmitted: true` and `responseCount`.
 
 ## Desktop connection lifecycle and troubleshooting
 

@@ -22,12 +22,17 @@ test("quiz gives feedback and persists the selected answer", () => {
 });
 test("slider uses declared bounds and forwards a number", () => {
   const values: unknown[] = [];
-  render(<StudyBlockView block={{ id: "s", type: "slider", label: "Speed", min: 1, max: 10, step: 1, value: 3 }} onStateChange={v => values.push(v)} />);
+  const block = { id: "s", type: "slider" as const, label: "Speed", min: 1, max: 10, step: 1, value: 3 };
+  const onStateChange = (value: number | boolean) => values.push(value);
+  const { rerender } = render(<StudyBlockView block={block} onStateChange={onStateChange} />);
   const slider = screen.getByRole("slider", { name: "Speed" });
   expect(slider.getAttribute("min")).toBe("1");
   expect(slider.getAttribute("max")).toBe("10");
+  expect(screen.getByRole("status").textContent).toBe("3");
   fireEvent.change(slider, { target: { value: "8" } });
   expect(values).toEqual([8]);
+  rerender(<StudyBlockView block={block} state={8} onStateChange={onStateChange} />);
+  expect(screen.getByRole("status").textContent).toBe("8");
 });
 test("reveal is optional and exposes an accessible button", () => {
   render(<StudyBlockView block={{ id: "r", type: "reveal", label: "Why?", body: "Because." }} state={true} onStateChange={() => {}} />);

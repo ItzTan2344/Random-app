@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { db, localDate, toggleTask, type Task } from "./db";
+import { isValidIsoDate, localDate, readWorkspaceData, toggleTask, writeWorkspaceData, type Task } from "./db";
 import { card, check, field, ghost, useToday } from "./ui";
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+import { readWorkspacePreferences } from "./workspacePreferences";
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const iso = localDate;
 
-// 6x7 grid of dates covering the month, Monday first.
-function monthGrid(year: number, month: number) {
+// 6x7 grid of dates covering the month.
+function monthGrid(year: number, month: number, firstDay: number) {
   const first = new Date(year, month, 1);
-  const start = new Date(year, month, 1 - ((first.getDay() + 6) % 7));
+  const start = new Date(year, month, 1 - ((first.getDay() + 7 - firstDay) % 7));
   return Array.from(
     { length: 42 },
     (_, i) =>
@@ -17,6 +19,7 @@ function monthGrid(year: number, month: number) {
 }
 
 export function Calendar() {
+  const [firstDay] = useState(() => readWorkspacePreferences().sundayFirst ? 0 : 1);
   const now = useToday();
   const [cursor, setCursor] = useState(
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
@@ -32,17 +35,19 @@ export function Calendar() {
 
   async function reload() {
     const version = ++loadVersion.current;
-    const rows = await (
-      await db()
-    ).select<Task[]>(
-      "SELECT * FROM tasks WHERE due IS NOT NULL ORDER BY done, id",
-    );
-    if (version === loadVersion.current) setTasks(rows);
+    try {
+      const rows = await readWorkspaceData<Task[]>(
+        "SELECT * FROM tasks WHERE due IS NOT NULL ORDER BY done, id",
+      );
+      if (version === loadVersion.current) setTasks(rows);
+    } catch (e) {
+      if (version === loadVersion.current) throw e;
+    }
   }
 
   async function run(sql: string, params: unknown[]) {
     try {
-      await (await db()).execute(sql, params);
+      await writeWorkspaceData(sql, params);
       setError("");
     } catch (e) {
       setError(`Could not save: ${e}`);
@@ -67,7 +72,7 @@ export function Calendar() {
     if (submitting.current) return;
     const submittedTitle = title;
     const t = submittedTitle.trim();
-    if (!t) return;
+    if (!t || !isValidIsoDate(selected)) return;
     submitting.current = true;
     setSaving(true);
     try {
@@ -85,10 +90,16 @@ export function Calendar() {
   }
 
   const byDay = new Map<string, Task[]>();
-  for (const t of tasks ?? []) byDay.set(t.due!, [...(byDay.get(t.due!) ?? []), t]);
+  for (const t of tasks ?? []) {
+    if (!t.due) continue;
+    const day = byDay.get(t.due);
+    if (day) day.push(t);
+    else byDay.set(t.due, [t]);
+  }
   const month = cursor.getMonth();
   const shift = (n: number) => {
     const next = new Date(cursor.getFullYear(), month + n, 1);
+    if (!isValidIsoDate(iso(next))) return;
     setCursor(next);
     setSelected(iso(next));
   };
@@ -100,6 +111,7 @@ export function Calendar() {
         <div className="mb-5 flex items-center gap-2">
           <button
             onClick={() => shift(-1)}
+            disabled={cursor.getFullYear() === 1900 && month === 0}
             aria-label="Previous month"
             className={`${ghost} month-step`}
           >
@@ -113,6 +125,7 @@ export function Calendar() {
           </h2>
           <button
             onClick={() => shift(1)}
+            disabled={cursor.getFullYear() === 9999 && month === 11}
             aria-label="Next month"
             className={`${ghost} month-step`}
           >
@@ -130,17 +143,18 @@ export function Calendar() {
           </button>
         </div>
         <div className="grid grid-cols-7 gap-1 text-center text-xs text-stone-500">
-          {WEEKDAYS.map((d) => (
-            <div key={d}>{d}</div>
+          {WEEKDAYS.map((_, i) => (
+            <div key={i}>{WEEKDAYS[(firstDay + i) % 7]}</div>
           ))}
         </div>
         <div className="mt-1 grid grid-cols-7 gap-1">
-          {monthGrid(cursor.getFullYear(), month).map((d) => {
+          {monthGrid(cursor.getFullYear(), month, firstDay).map((d) => {
             const key = iso(d);
             const items = byDay.get(key) ?? [];
             return (
               <button
                 key={key}
+                disabled={!isValidIsoDate(key)}
                 onClick={() => {
                   setSelected(key);
                   if (d.getMonth() !== month)

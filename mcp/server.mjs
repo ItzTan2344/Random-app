@@ -20,6 +20,9 @@ if (!headless && !connectionPath) {
 const [, path, database] = argv;
 const clientId = randomUUID();
 const shutdown = new AbortController();
+// Leave room for the JSON-RPC envelope inside the SDK's default 10 MiB read buffer.
+const maxStdioResultBytes = 10 * 1024 * 1024 - 64 * 1024;
+const sessionMutations = new Set(['study_create_session', 'study_append_response', 'study_update_response', 'study_undo']);
 class StudyError extends Error {
   constructor(code, message, field) {
     super(message);
@@ -110,9 +113,19 @@ async function send(operation, args) {
     return { isError: true, content: [{ type: 'text', text: JSON.stringify({ code, message, ...(error?.field ? { field: error.field } : {}) }) }] };
   }
 }
-server.setRequestHandler(CallToolRequestSchema, request => {
+server.setRequestHandler(CallToolRequestSchema, async request => {
   if (!tools.some(tool => tool.name === request.params.name)) return { isError: true, content: [{ type: 'text', text: JSON.stringify({ code: 'unsupported', message: 'Unknown study tool' }) }] };
-  return send(request.params.name, request.params.arguments ?? {});
+  const { name, arguments: args } = request.params;
+  const result = await send(name, args ?? {});
+  if (Buffer.byteLength(JSON.stringify(result)) <= maxStdioResultBytes) return result;
+  if (!result.isError && sessionMutations.has(name)) {
+    const { responses, ...summary } = JSON.parse(result.content[0].text);
+    return { content: [{ type: 'text', text: JSON.stringify({ ...summary, responseCount: responses.length, responsesOmitted: true }) }] };
+  }
+  const message = name === 'study_get_session' && args?.responseIndex === undefined
+    ? 'Session is too large for one MCP reply. Call study_get_session with responseIndex to read one response at a time.'
+    : 'Result is too large for an MCP reply. Open the data in Prototype.';
+  return { isError: true, content: [{ type: 'text', text: JSON.stringify({ code: 'result_too_large', message }) }] };
 });
 await server.connect(new StdioServerTransport());
 // Heartbeat so the app can show how many agents are connected; failures (app closed/off) are expected.

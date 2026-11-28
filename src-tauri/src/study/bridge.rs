@@ -26,7 +26,6 @@ const AGENT_TTL: Duration = Duration::from_secs(25);
 const MAX_CONCURRENT_REQUESTS: usize = 16;
 const MAX_AGENTS: usize = 64;
 const BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
-const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub type Agents = Arc<Mutex<HashMap<String, Instant>>>;
 
@@ -79,7 +78,6 @@ pub struct Bridge {
     path: PathBuf,
     token: String,
     stop: Option<oneshot::Sender<()>>,
-    task: Option<tauri::async_runtime::JoinHandle<()>>,
 }
 impl Bridge {
     pub fn agent_count(&self) -> usize {
@@ -143,7 +141,7 @@ impl Bridge {
         let (stop, stopped) = oneshot::channel();
         let agents = Agents::default();
         let app = router_with(service, token.clone(), address.to_string(), agents.clone());
-        let task = tauri::async_runtime::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             let _ = axum::serve(listener, app)
                 .with_graceful_shutdown(async {
                     let _ = stopped.await;
@@ -156,7 +154,6 @@ impl Bridge {
             path,
             token,
             stop: Some(stop),
-            task: Some(task),
         })
     }
 }
@@ -164,16 +161,6 @@ impl Drop for Bridge {
     fn drop(&mut self) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
-        }
-        if let Some(task) = self.task.take() {
-            if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                handle.spawn(async move {
-                    tokio::time::sleep(SHUTDOWN_DRAIN_TIMEOUT).await;
-                    task.abort();
-                });
-            } else {
-                task.abort();
-            }
         }
         // Do not delete another app instance's discovery information.
         let own = std::fs::read(&self.path)
@@ -265,7 +252,7 @@ async fn request(State(state): State<BridgeState>, req: Request) -> Response {
         )
             .into_response();
     }
-    let Ok(_permit) = state.concurrency.clone().try_acquire_owned() else {
+    let Ok(permit) = state.concurrency.clone().try_acquire_owned() else {
         return reject(
             StatusCode::SERVICE_UNAVAILABLE,
             "connection",
@@ -333,6 +320,7 @@ async fn request(State(state): State<BridgeState>, req: Request) -> Response {
         return Json(json!({"ok":true})).into_response();
     }
     match tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
         state
             .service
             .request(&envelope.operation, envelope.arguments)

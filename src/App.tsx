@@ -6,7 +6,7 @@ import {
 } from "./components/interior/command-palette";
 import { Icon } from "./components/Icon";
 import { ghost, recall, remember } from "./ui";
-import { db, getKv, type Task } from "./db";
+import { getKv, readWorkspaceData, type Task } from "./db";
 import { FocusTimer } from "./FocusTimer";
 import { setAppearance, useAppearance } from "./appearance";
 
@@ -103,6 +103,7 @@ export default function App() {
   const [visit, setVisit] = useState(0); // bumped to reopen a workspace on a picked note
   const [noteIntent, setNoteIntent] = useState<NoteIntent | null>(null);
   const [taskIntent, setTaskIntent] = useState<TaskIntent | null>(null);
+  const intentSequence = useRef(0);
   const lastFocused = useRef<HTMLElement | null>(null);
   const paletteRef = useRef(palette);
   paletteRef.current = palette;
@@ -115,6 +116,7 @@ export default function App() {
     lastFocused.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPaletteSession((s) => s + 1);
+    setFound([]);
     setPalette(true);
   }, []);
   const dismissPalette = useCallback(() => {
@@ -134,7 +136,7 @@ export default function App() {
       let taskItems: CommandItem[] = [];
       let noteItems: CommandItem[] = [];
       try {
-        const tasks = await (await db()).select<Task[]>(
+        const tasks = await readWorkspaceData<Task[]>(
           "SELECT * FROM tasks WHERE done = 0 ORDER BY due IS NULL, due, id",
         );
         taskItems = tasks.map((t) => ({ id: `task:${t.id}`, label: t.title, hint: "Task" }));
@@ -294,13 +296,13 @@ export default function App() {
               setSection("tasks");
               setVisit((v) => v + 1); // remount so the title box autofocuses
             } else if (item.id === "action:new-note") {
-              setNoteIntent((prev) => ({ kind: "new", seq: (prev?.seq ?? 0) + 1 }));
+              setNoteIntent({ kind: "new", seq: ++intentSequence.current });
               setSection("whiteboard");
             } else if (item.id.startsWith("note:")) {
-              setNoteIntent((prev) => ({ kind: "open", id: item.id.slice(5), seq: (prev?.seq ?? 0) + 1 }));
+              setNoteIntent({ kind: "open", id: item.id.slice(5), seq: ++intentSequence.current });
               setSection("whiteboard");
             } else if (item.id.startsWith("task:")) {
-              setTaskIntent((prev) => ({ id: Number(item.id.slice(5)), seq: (prev?.seq ?? 0) + 1 }));
+              setTaskIntent({ id: Number(item.id.slice(5)), seq: ++intentSequence.current });
               setSection("tasks");
             } else setSection(item.id as Section);
             setPalette(false);

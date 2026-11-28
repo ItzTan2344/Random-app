@@ -383,3 +383,44 @@ fn migrates_and_expires_request_results_and_cascades_session_deletion() {
     ).unwrap();
     assert_eq!(oldest, "append-1");
 }
+
+#[test]
+fn reads_one_response_with_session_metadata_and_requires_exact_retry_arguments() {
+    let mut store = super::store::Store::open_memory().unwrap();
+    let response = json!({
+        "id":"r1","title":"First turn","blocks":[
+            {"id":"s1","type":"slider","label":"Rate","min":0,"max":9007199254740993u64,"step":1,"value":0}
+        ]
+    });
+    let arguments = json!({"title":"Paged","requestId":"create-paged","response":response});
+    let created = store
+        .dispatch("study_create_session", arguments.clone())
+        .unwrap();
+    let page = store
+        .dispatch(
+            "study_get_session",
+            json!({"sessionId":created["id"],"responseIndex":0}),
+        )
+        .unwrap();
+    assert_eq!(page["responses"], json!([response]));
+    assert_eq!(page["responseCount"], 1);
+    assert_eq!(page["revision"], 0);
+    assert!(
+        store
+            .dispatch(
+                "study_get_session",
+                json!({"sessionId":created["id"],"responseIndex":1})
+            )
+            .is_err()
+    );
+
+    let mut changed = arguments;
+    changed["response"]["blocks"][0]["max"] = json!(9007199254740992u64);
+    assert_eq!(
+        store
+            .dispatch("study_create_session", changed)
+            .unwrap_err()
+            .code,
+        "request_reused"
+    );
+}

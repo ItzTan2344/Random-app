@@ -10,7 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 test('bundled MCP saves to a headless workspace and the CLI can read it', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'prototype headless-'));
   const database = join(dir, 'app.db');
-  const exe = resolve('src-tauri/target/release/prototype_app.exe');
+  const exe = resolve(process.env.PROTOTYPE_TEST_EXE || 'src-tauri/target/release/prototype_app.exe');
   const client = new Client({ name: 'headless-test', version: '1' });
   try {
     await client.connect(new StdioClientTransport({ command: process.execPath,
@@ -30,6 +30,9 @@ test('bundled MCP saves to a headless workspace and the CLI can read it', async 
     });
     assert.equal(read.status, 0, read.stderr);
     assert.deepEqual(JSON.parse(read.stdout), session);
+    const page = await client.callTool({ name: 'study_get_session', arguments: { sessionId: session.id, responseIndex: 0 } });
+    assert.equal(page.isError, undefined);
+    assert.deepEqual(JSON.parse(page.content[0].text), { ...session, responseIndex: 0, responseCount: 1 });
     const denied = spawnSync(exe, ['--study-headless', database, 'study_delete_session'], {
       input: '{}', encoding: 'utf8', timeout: 20000,
     });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { db, dueLabel, isValidIsoDate, today, toggleTask, type Task } from "./db";
+import { dueLabel, isValidIsoDate, readWorkspaceData, today, toggleTask, writeWorkspaceData, type Task } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
 import { ProgressBar } from "./components/interior/progress-bar";
@@ -37,22 +37,27 @@ export function Tasks({
   const [editing, setEditing] = useState<Task | null>(null); // draft of the row being edited
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
+  const submittingEdit = useRef(false);
+  const focusedRow = useRef<HTMLInputElement>(null);
   const loadVersion = useRef(0);
 
   async function reload() {
     const version = ++loadVersion.current;
-    const d = await db();
-    const rows = await d.select<Task[]>(
-      "SELECT * FROM tasks ORDER BY done, due IS NULL, due, id",
-    );
-    if (version !== loadVersion.current) return;
-    setTasks(rows);
-    setEditing((cur) => (cur && rows.some((r) => r.id === cur.id) ? cur : null));
+    try {
+      const rows = await readWorkspaceData<Task[]>(
+        "SELECT * FROM tasks ORDER BY done, due IS NULL, due, id",
+      );
+      if (version !== loadVersion.current) return;
+      setTasks(rows);
+      setEditing((cur) => (cur && rows.some((r) => r.id === cur.id) ? cur : null));
+    } catch (e) {
+      if (version === loadVersion.current) throw e;
+    }
   }
 
   async function run(sql: string, params: unknown[]) {
     try {
-      await (await db()).execute(sql, params);
+      await writeWorkspaceData(sql, params);
       setError("");
     } catch (e) {
       setError(`Could not save: ${e}`);
@@ -73,10 +78,14 @@ export function Tasks({
   }, []);
 
   useEffect(() => {
-    if (!focusTask) return;
-    setFilter(ALL);
+    if (!focusTask || !tasks) return;
+    if (filter !== ALL) {
+      setFilter(ALL);
+      return;
+    }
+    focusedRow.current?.focus();
     onFocusHandled?.(focusTask.seq);
-  }, [focusTask, onFocusHandled]);
+  }, [filter, focusTask, onFocusHandled, tasks]);
 
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -122,7 +131,7 @@ export function Tasks({
 
   async function saveEdit(e: FormEvent) {
     e.preventDefault();
-    if (!editing) return;
+    if (!editing || submittingEdit.current) return;
     const t = editing.title.trim();
     if (!t) return;
     const effectiveDue = editing.due || (editing.repeat ? today() : null);
@@ -130,11 +139,16 @@ export function Tasks({
       setError("Enter a valid due date between 1900 and 9999.");
       return;
     }
-    const saved = await run(
-      "UPDATE tasks SET title = $1, kind = $2, due = $3, repeat = $4, repeat_day = CASE WHEN due IS $3 AND repeat = $4 THEN repeat_day END WHERE id = $5",
-      [t, editing.kind.trim(), effectiveDue, editing.repeat, editing.id],
-    );
-    if (saved) setEditing(null);
+    submittingEdit.current = true;
+    try {
+      const saved = await run(
+        "UPDATE tasks SET title = $1, kind = $2, due = $3, repeat = $4, repeat_day = CASE WHEN due IS $3 AND repeat = $4 THEN repeat_day END WHERE id = $5",
+        [t, editing.kind.trim(), effectiveDue, editing.repeat, editing.id],
+      );
+      if (saved) setEditing(current => current === editing ? null : current);
+    } finally {
+      submittingEdit.current = false;
+    }
   }
 
   const row = (t: Task) =>
@@ -147,6 +161,7 @@ export function Tasks({
         >
           <input
             autoFocus
+            ref={focusTask?.id === t.id ? focusedRow : undefined}
             value={editing.title}
             onChange={(e) => setEditing({ ...editing, title: e.target.value })}
             aria-label="Task title"
@@ -190,6 +205,7 @@ export function Tasks({
         <label className="flex min-w-0 flex-1 items-center gap-3">
           <input
             type="checkbox"
+            ref={focusTask?.id === t.id ? focusedRow : undefined}
             checked={t.done === 1}
             onChange={() => run(...toggleTask(t))}
             className={check}

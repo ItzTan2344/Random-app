@@ -5,7 +5,10 @@ import ts from 'typescript';
 const source = await readFile(new URL('../src/db.ts', import.meta.url), 'utf8');
 async function storage(mock) {
   globalThis.__storageMock = mock;
-  const js = ts.transpileModule(source.replace('import Database from "@tauri-apps/plugin-sql";', 'const Database = globalThis.__storageMock;'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const mocked = source
+    .replace('import Database from "@tauri-apps/plugin-sql";', 'const Database = globalThis.__storageMock;')
+    .replace('import { invoke } from "@tauri-apps/api/core";', 'const invoke = globalThis.__storageMock.invoke;');
+  const js = ts.transpileModule(mocked, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   return import('data:text/javascript;base64,' + Buffer.from(js + `\n// ${Math.random()}`).toString('base64'));
 }
 test('failed connection can be retried', async () => {
@@ -91,44 +94,33 @@ test('monthly tasks retain their original day after a short month', async () => 
   assert.deepEqual(mar, ['2027-03-31', 31, 1]);
 });
 
-test('task lists migration backs up, then rebuilds the old CHECK table once in one transaction', async () => {
-  const run = async (tableSql) => {
-    const executed = [];
-    const store = await storage({ load: async () => ({
-      execute: async (sql) => { executed.push(sql); return {}; },
-      select: async (sql) => sql.includes('sqlite_master') ? [{ sql: tableSql }] : [{ name: 'main', file: 'app.db' }],
-    }) });
-    await store.db();
-    return executed;
-  };
-  const old = await run("CREATE TABLE tasks (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('study', 'coding')))");
-  const backup = old.findIndex(s => s.startsWith('VACUUM INTO'));
-  const rebuild = old.findIndex(s => s.includes('ALTER TABLE tasks_new RENAME TO tasks'));
-  assert.ok(backup >= 0 && rebuild > backup);
-  assert.match(old[rebuild], /^BEGIN IMMEDIATE;[\s\S]*INSERT INTO tasks_new[\s\S]*COMMIT;$/);
-  assert.doesNotMatch(old[rebuild], /CHECK \(kind/);
-  const current = await run("CREATE TABLE tasks (id INTEGER PRIMARY KEY, kind TEXT NOT NULL DEFAULT '')");
-  assert.ok(!current.some(s => s.startsWith('VACUUM INTO') || s.includes('tasks_new')));
+test('legacy task table migration is delegated to SQLite and can be retried', async () => {
+  let legacy = true;
+  let attempts = 0;
+  const store = await storage({
+    load: async () => ({
+      execute: async () => ({}),
+      select: async () => [{ sql: legacy ? "CHECK (kind IN ('study'))" : "kind TEXT" }],
+    }),
+    invoke: async (command) => {
+      assert.equal(command, 'migrate_task_lists');
+      if (++attempts === 1) throw Error('disk full');
+      legacy = false;
+    },
+  });
+  await assert.rejects(store.db(), /disk full/);
+  await store.db();
+  assert.equal(attempts, 2);
 });
 
-test('non-4-digit dates do not hang nextDue or produce Invalid Date, and migration rolls back on error', async () => {
-  const { dueLabel, nextDue } = await storage({});
+test('display and recurrence handle dates outside the supported range', async () => {
+  const { dueLabel, nextDue, toggleTask } = await storage({});
   assert.match(nextDue('0250-01-01', 'daily', '2026-11-27'), /^\d{4}-\d{2}-\d{2}$/);
   assert.match(nextDue('10000-01-01', 'daily', '2026-11-27'), /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(dueLabel('250-01-02', '2026-11-27'), '250-01-02');
   assert.equal(dueLabel('10000-01-01', '2026-11-27'), '10000-01-01');
-
-  const executed = [];
-  const store = await storage({ load: async () => ({
-    execute: async (sql) => {
-      executed.push(sql);
-      if (sql.includes('INSERT INTO tasks_new')) throw Error('disk full');
-      return {};
-    },
-    select: async (sql) => sql.includes('sqlite_master') ? [{ sql: "CREATE TABLE tasks (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('study')))" }] : [{ name: 'main', file: 'app.db' }],
-  }) });
-  await assert.rejects(store.db(), /disk full/);
-  const backup = executed.find(s => s.startsWith('VACUUM INTO'));
-  assert.ok(backup);
-  assert.ok(executed.includes('ROLLBACK'));
+  assert.deepEqual(
+    toggleTask({ id: 1, done: 0, repeat: 'daily', due: '9999-12-31' }, '2026-11-27'),
+    ['UPDATE tasks SET done = $1 WHERE id = $2', [1, 1]],
+  );
 });

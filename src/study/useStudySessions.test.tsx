@@ -137,3 +137,53 @@ test("interaction errors are scoped per session and superseded slider writes coa
   await act(async () => { await result.current.refresh(); });
   expect(mock.setInteraction.mock.calls.length).toBe(callsBeforeRefresh);
 });
+
+test("renaming a shelf session does not interrupt a different session's load", async () => {
+  setup();
+  const next = session(9);
+  const other = { ...session(0), id: "s2", title: "Other", responseCount: 1 };
+  mock.list.mockResolvedValue([{ ...next, responseCount: 1 }, other]);
+  mock.rename.mockResolvedValue({ ...other, title: "Renamed" });
+  let finish!: (v: unknown) => void;
+  mock.workspace.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { result } = renderHook(useStudySessions);
+  await waitFor(() => expect(mock.workspace).toHaveBeenCalledTimes(1));
+  await act(async () => { await result.current.rename("s2", "Renamed"); });
+  await act(async () => { finish({ session: next, interactions: [] }); });
+  expect(result.current.loading).toBe(false);
+  expect(result.current.session?.revision).toBe(9);
+});
+
+test("a failed deletion cannot discard interaction writes already queued for that session", async () => {
+  setup();
+  let finish!: () => void;
+  mock.setInteraction.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  mock.setInteraction.mockResolvedValue({ saved: true });
+  mock.remove.mockRejectedValue(Error("delete failed"));
+  const { result } = renderHook(useStudySessions);
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  const block = session(0).responses[0].blocks[0];
+  act(() => result.current.setInteraction("r1", block, 0));
+  await waitFor(() => expect(finish).toBeTypeOf("function"));
+  act(() => result.current.setInteraction("r1", block, 1));
+  await act(async () => {
+    const rejected = expect(result.current.remove("s1")).rejects.toThrow("delete failed");
+    finish();
+    await rejected;
+  });
+  expect(mock.setInteraction.mock.calls.map(call => call[3])).toEqual([0, 1]);
+  expect(mock.setInteraction.mock.invocationCallOrder[1]).toBeLessThan(mock.remove.mock.invocationCallOrder[0]);
+});
+
+test("a successful shelf refresh does not clear a workspace read failure", async () => {
+  setup();
+  const { result } = renderHook(useStudySessions);
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  let finishList!: (v: unknown) => void;
+  mock.list.mockImplementationOnce(() => new Promise(resolve => { finishList = resolve; }));
+  mock.workspace.mockRejectedValueOnce(Error("workspace unavailable"));
+  act(() => { mock.listener({ sessionId: "s1", revision: 2 }); });
+  await waitFor(() => expect(result.current.error).toContain("workspace unavailable"));
+  await act(async () => { finishList([{ ...session(0), responseCount: 1 }]); });
+  expect(result.current.error).toContain("workspace unavailable");
+});

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getKv, setKv } from "./db";
 import { Whiteboard } from "./Whiteboard";
 import { NotePreview } from "./NotePreview";
+import { outgoingNoteTitles } from "./noteLinks";
 import { StudySessions } from "./study/StudySessions";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
 import { field, ghost, primary, recall, remember } from "./ui";
@@ -11,7 +12,6 @@ const KEY = "nerd_room_notes_v1";
 const VIEWS = ["write", "preview", "board", "sessions"] as const;
 type View = (typeof VIEWS)[number];
 const welcome = (): Note => ({ id: crypto.randomUUID(), title: "Welcome to Nerd room", body: "# A little room to understand\n\nA notebook for things you're learning. Write freely, connect ideas, and sketch when words aren't enough.\n\n## Make yourself at home\n\n- Create a note for each topic\n- Connect ideas with [[linked notes]]\n- Use **bold**, *italics*, lists, and fenced code blocks\n- Switch to **Preview** to read your notes\n- Open **Sketch board** for handwritten work\n\n## Draw with text\n\nUse a fenced `mermaid` block to turn an idea into a diagram:\n\n```mermaid\nflowchart LR\n  Question --> Explore\n  Explore --> Understand\n  Understand --> Question\n```\n\n> Want a tutor? Open **Study sessions** and connect an agent.\n" });
-const stripCode = (md: string) => md.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");
 
 export function NerdRoom({
   intent,
@@ -54,10 +54,12 @@ export function NerdRoom({
       notesRef.current = data;
       setNotes(data);
       setSelected(data.find(n => n.id === recall("nerd_note"))?.id || data[0]?.id || "");
-      setReady(true); setStatus("Saved locally");
+      setReady(true);
+      if (raw) setStatus("Saved locally");
+      else update(data);
     }).catch(e => { if (active) { setError(`Could not load notes. Open the desktop app to use local storage. ${e}`); setStatus("Notes unavailable"); } });
     return () => { active = false; };
-  }, []);
+  }, [update]);
   useEffect(() => {
     if (!ready || !intent || handledIntent.current === intent.seq) return;
     handledIntent.current = intent.seq;
@@ -92,7 +94,7 @@ export function NerdRoom({
     }
   }, [update]);
   const targetTitle = note?.title.trim().toLowerCase() ?? "";
-  const backlinks = note && targetTitle ? notes.filter(n => n.id !== note.id && [...stripCode(n.body).matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g)].some(m => m[1].trim().toLowerCase() === targetTitle)) : [];
+  const backlinks = note && targetTitle ? notes.filter(n => n.id !== note.id && outgoingNoteTitles(n).includes(targetTitle)) : [];
   return <section className={`nerd-room ${view === "sessions" ? "nerd-room-sessions" : ""}`}>
     <aside className="nerd-shelf">
       <div className="nerd-shelf-heading"><span>YOUR NOTES</span><button className={ghost} disabled={!ready} onClick={() => create()} aria-label="Create note">+ New</button></div>

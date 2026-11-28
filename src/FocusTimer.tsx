@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { readWorkspacePreferences } from "./workspacePreferences";
 import { ghost } from "./ui";
 
 // ponytail: fixed 25/5 minutes; make them settings if they ever need to change.
@@ -45,7 +46,7 @@ export function FocusTimer() {
       if (rem > 0) return;
       window.clearInterval(timer);
       const next: Mode = mode === "focus" ? "break" : "focus";
-      chime();
+      if (readWorkspacePreferences().timerSound) chime();
       setEnd(null);
       setMode(next);
       setLeftMs(MINUTES[next] * 60_000);

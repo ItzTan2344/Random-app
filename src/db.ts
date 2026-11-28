@@ -1,4 +1,5 @@
 import Database from "@tauri-apps/plugin-sql";
+import { invoke } from "@tauri-apps/api/core";
 
 export type Task = {
   id: number;
@@ -123,7 +124,10 @@ export function nextDue(due: string | null, repeat: Task["repeat"], now = today(
 export function toggleTask(t: Task, now = today()): [string, unknown[]] {
   if (!t.done && t.repeat) {
     const repeatDay = t.repeat === "monthly" ? t.repeat_day ?? Number((t.due ?? now).split("-")[2]) : null;
-    return ["UPDATE tasks SET due = $1, repeat_day = $2 WHERE id = $3", [nextDue(t.due, t.repeat, now, repeatDay ?? undefined), repeatDay, t.id]];
+    const next = nextDue(t.due, t.repeat, now, repeatDay ?? undefined);
+    if (isValidIsoDate(next)) {
+      return ["UPDATE tasks SET due = $1, repeat_day = $2 WHERE id = $3", [next, repeatDay, t.id]];
+    }
   }
   return ["UPDATE tasks SET done = $1 WHERE id = $2", [t.done ? 0 : 1, t.id]];
 }
@@ -145,34 +149,24 @@ export function db() {
     // after taking a backup copy next to the database.
     const [table] = await d.select<{ sql: string }[]>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'");
     if (table?.sql?.includes("CHECK (kind IN")) {
-      const [main] = (await d.select<{ name: string; file: string }[]>("PRAGMA database_list")).filter((f) => f.name === "main");
-      if (main?.file) await d.execute("VACUUM INTO $1", [`${main.file}.before-lists-${Date.now()}-${crypto.randomUUID()}.db`]);
-      try {
-        await d.execute(`BEGIN IMMEDIATE;
-          DROP TABLE IF EXISTS tasks_new;
-          CREATE TABLE tasks_new (
-            id INTEGER PRIMARY KEY,
-            title TEXT NOT NULL,
-            kind TEXT NOT NULL DEFAULT '',
-            due TEXT,
-            done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
-            created_at TEXT NOT NULL DEFAULT (datetime('now')),
-            repeat TEXT NOT NULL DEFAULT '',
-            repeat_day INTEGER
-          );
-          INSERT INTO tasks_new (id, title, kind, due, done, created_at, repeat, repeat_day)
-            SELECT id, title, kind, due, done, created_at, repeat, repeat_day FROM tasks;
-          DROP TABLE tasks;
-          ALTER TABLE tasks_new RENAME TO tasks;
-          COMMIT;`);
-      } catch (err) {
-        await d.execute("ROLLBACK").catch(() => {});
-        throw err;
-      }
+      await invoke("migrate_task_lists");
     }
     return d;
   }).catch((error) => { conn = undefined; throw error; });
   return conn;
+}
+
+// A workspace opened during a save must read after that save settles.
+let workspaceWrites: Promise<unknown> = Promise.resolve();
+
+export function writeWorkspaceData(sql: string, params: unknown[]) {
+  workspaceWrites = workspaceWrites.catch(() => {}).then(async () => (await db()).execute(sql, params));
+  return workspaceWrites;
+}
+
+export async function readWorkspaceData<T>(sql: string, params?: unknown[]): Promise<T> {
+  await workspaceWrites.catch(() => {});
+  return (await db()).select<T>(sql, params);
 }
 
 // Key/value writes are serialized, including across component remounts.
@@ -216,7 +210,7 @@ function queueKvWrite(key: string, id: symbol) {
 // SQLite creates a consistent snapshot, including committed WAL contents.
 // A unique destination avoids overwriting any previous recovery copy.
 export function backupDatabase() {
-  const backup = writes.catch(() => {}).then(async () => {
+  const backup = Promise.all([writes.catch(() => {}), workspaceWrites.catch(() => {})]).then(async () => {
     const d = await db();
     for (const [key, draft] of [...pending]) await writeKv(d, key, draft);
     const files = await d.select<{ name: string; file: string }[]>("PRAGMA database_list");

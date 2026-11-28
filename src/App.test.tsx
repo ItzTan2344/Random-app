@@ -27,8 +27,27 @@ const pick = async (label: string) => {
 test("palette New note opens a fresh note in Nerd room", async () => {
   render(<App />);
   await pick("New note");
-  await waitFor(async () => expect((await screen.findByLabelText("Note title") as HTMLInputElement).value).toBe("Untitled note"));
+  expect((await screen.findByDisplayValue("Untitled note") as HTMLInputElement).value).toBe("Untitled note");
   expect(screen.getAllByRole("button", { name: /Untitled note/ })).toHaveLength(1);
+  await pick("New note");
+  await waitFor(() => expect(screen.getAllByRole("button", { name: /Untitled note/ })).toHaveLength(2));
+});
+
+test("palette focuses the selected task once the Tasks workspace has loaded", async () => {
+  localStorage.setItem("section", "calendar");
+  sql.select.mockImplementation(async (query: string) =>
+    query.includes("FROM tasks") ? [{ id: 32, title: "Search target", kind: "work", due: null, done: 0, repeat: "", created_at: "" }] : [],
+  );
+  render(<App />);
+  await pick("Search target");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Search target" })));
+});
+
+test("the welcome note is persisted as soon as it appears", async () => {
+  localStorage.setItem("section", "whiteboard");
+  render(<App />);
+  await screen.findByDisplayValue("Welcome to Nerd room");
+  await waitFor(() => expect(sql.execute).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO kv"), ["nerd_room_notes_v1", expect.stringContaining("Welcome to Nerd room")]));
 });
 
 test("palette toggles between light and dark", async () => {
@@ -72,4 +91,26 @@ test("CommandPalette resets active selection on reopen and ignores Ctrl+K while 
   fireEvent.keyDown(window, { key: "k", ctrlKey: true });
   expect(screen.queryByRole("combobox", { name: "Command palette" })).toBeNull();
   modal.remove();
+});
+
+test("workspace preferences survive reopening and reset to the original defaults", async () => {
+  localStorage.setItem("section", "settings");
+  const first = render(<App />);
+  fireEvent.click(await screen.findByRole("radio", { name: "Sunday" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Timer sound/ }));
+  first.unmount();
+  render(<App />);
+  expect((await screen.findByRole("checkbox", { name: /Timer sound/ }) as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: /^Calendar/ }));
+  const sunday = await screen.findByText("Sun", { exact: true });
+  expect(sunday.parentElement?.firstElementChild).toBe(sunday);
+  const firstDate = new Date();
+  firstDate.setDate(1);
+  firstDate.setDate(1 - firstDate.getDay());
+  const dateLabel = firstDate.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  expect(document.querySelector(".calendar-day")?.getAttribute("aria-label")).toBe(dateLabel);
+  fireEvent.click(screen.getByRole("button", { name: /^Settings/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reset to defaults" }));
+  expect(screen.getByRole("radio", { name: "Monday" }).getAttribute("aria-checked")).toBe("true");
+  expect((screen.getByRole("checkbox", { name: /Timer sound/ }) as HTMLInputElement).checked).toBe(true);
 });

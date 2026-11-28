@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { db, getKv, isValidIsoDate, setKv, today, type Txn } from "./db";
+import { getKv, isValidIsoDate, readWorkspaceData, setKv, today, writeWorkspaceData, type Txn } from "./db";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
 import { ValueFlash } from "./components/interior/value-flash";
@@ -18,7 +18,7 @@ const KINDS = [
   { value: "income", label: "Income" },
 ];
 
-const fmt = (n: number) => n.toLocaleString(); // ponytail: no currency symbol; add Intl currency once one is picked
+const fmt = (n: number | bigint) => n.toLocaleString(); // ponytail: no currency symbol; add Intl currency once one is picked
 
 export function Money() {
   const [rows, setRows] = useState<{ month: string; txns: Txn[] }>();
@@ -30,15 +30,18 @@ export function Money() {
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("");
   const [note, setNote] = useState("");
-  const [date, setDate] = useState(today);
+  const [dateOverride, setDateOverride] = useState<string>();
+  const now = useToday();
+  const thisMonth = now.slice(0, 7);
+  const date = dateOverride ?? (month === thisMonth ? now : `${month}-01`);
   const [error, setError] = useState("");
+  const [budgetError, setBudgetError] = useState("");
   const [budget, setBudget] = useState(""); // monthly spending limit, same for every month
   const [only, setOnly] = useState(""); // category filter for the history list
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const budgetDirty = useRef(false);
   const budgetSaveVersion = useRef(0);
-  const dateTouched = useRef(false);
   const monthLoaded = rows?.month === month;
   const txns = monthLoaded ? rows.txns : [];
 
@@ -47,15 +50,14 @@ export function Money() {
     const version = ++loadVersion.current;
     const current = () => version === loadVersion.current && forMonth === selectedMonth.current;
     try {
-      const d = await db();
-      const txns = await d.select<Txn[]>(
+      const txns = await readWorkspaceData<Txn[]>(
         "SELECT * FROM transactions WHERE substr(date, 1, 7) = $1 ORDER BY date DESC, id DESC",
         [forMonth],
       );
       if (!current()) return;
       setRows({ month: forMonth, txns });
       setError(message => message.startsWith("Database unavailable") ? "" : message);
-      const categories = await d.select<{ category: string }[]>(
+      const categories = await readWorkspaceData<{ category: string }[]>(
         "SELECT DISTINCT category FROM transactions ORDER BY category",
       );
       if (current()) setCategories(categories.map((r) => r.category));
@@ -66,7 +68,7 @@ export function Money() {
 
   async function run(sql: string, params: unknown[]) {
     try {
-      await (await db()).execute(sql, params);
+      await writeWorkspaceData(sql, params);
       setError("");
     } catch (e) {
       setError(`Could not save: ${e}`);
@@ -88,7 +90,7 @@ export function Money() {
   useEffect(() => {
     getKv("money_budget").then((val) => {
       if (!budgetDirty.current) setBudget(val);
-    }, () => {}); // the reload above already reports an unavailable database
+    }, (e) => { if (!budgetDirty.current) setBudgetError(`Could not load budget: ${e}`); });
   }, []);
 
   async function add(e: FormEvent) {
@@ -96,14 +98,16 @@ export function Money() {
     if (submitting.current) return;
     const n = Number(amount);
     const c = category.trim();
-    if (!Number.isSafeInteger(n) || !(n > 0) || !c || !isValidIsoDate(date))
+    const currentDate = today();
+    const submittedDate = dateOverride ?? (month === currentDate.slice(0, 7) ? currentDate : `${month}-01`);
+    if (!Number.isSafeInteger(n) || !(n > 0) || !c || !isValidIsoDate(submittedDate))
       return setError("Enter a positive whole amount, category, and valid date (1900–9999).");
     submitting.current = true;
     setSaving(true);
     try {
       const saved = await run(
         "INSERT INTO transactions (amount, kind, category, note, date) VALUES ($1, $2, $3, $4, $5)",
-        [n, kind, c, note.trim(), date],
+        [n, kind, c, note.trim(), submittedDate],
       );
       if (saved) {
         setAmount(value => value === amount ? "" : value);
@@ -117,29 +121,25 @@ export function Money() {
 
   const income = txns
     .filter((t) => t.kind === "income")
-    .reduce((s, t) => s + t.amount, 0);
+    .reduce((s, t) => s + BigInt(t.amount), 0n);
   const expense = txns
     .filter((t) => t.kind === "expense")
-    .reduce((s, t) => s + t.amount, 0);
-  const byCategory = new Map<string, number>();
+    .reduce((s, t) => s + BigInt(t.amount), 0n);
+  const byCategory = new Map<string, bigint>();
   for (const t of txns)
     if (t.kind === "expense")
-      byCategory.set(t.category, (byCategory.get(t.category) ?? 0) + t.amount);
-  const top = [...byCategory].sort((a, b) => b[1] - a[1]);
+      byCategory.set(t.category, (byCategory.get(t.category) ?? 0n) + BigInt(t.amount));
+  const top = [...byCategory].sort((a, b) => Number(b[1] - a[1]));
   const parsedBudget = Number(budget.trim());
-  const limit = budget.trim() !== "" && Number.isSafeInteger(parsedBudget) && parsedBudget > 0 ? parsedBudget : 0;
+  const limit = Number.isSafeInteger(parsedBudget) && parsedBudget > 0 ? BigInt(parsedBudget) : 0n;
   // A filter left over from another month simply stops applying.
   const active = txns.some((t) => t.category === only) ? only : "";
   const history = active ? txns.filter((t) => t.category === active) : txns;
   const toggle = (c: string) => setOnly(c === active ? "" : c);
-  const thisMonth = useToday().slice(0, 7);
   const chooseMonth = (next: string) => {
     if (!isValidMonth(next)) return;
     selectedMonth.current = next;
     setMonth(next);
-    if (!dateTouched.current) {
-      setDate(next === thisMonth ? today() : `${next}-01`);
-    }
   };
   const shiftMonth = (n: number) => {
     const [y, m] = selectedMonth.current.split("-").map(Number);
@@ -188,10 +188,10 @@ export function Money() {
           value={expense}
           unavailable={!monthLoaded || error.startsWith("Database unavailable")}
         >
-          {limit > 0 && monthLoaded && (
+          {limit > 0n && monthLoaded && (
             <ProgressBar
-              value={expense}
-              max={limit}
+              value={Number(expense)}
+              max={Number(limit)}
               label={`${fmt(expense)} of ${fmt(limit)} spent`}
               completeLabel={expense > limit ? "Over budget" : "Budget reached"}
             />
@@ -213,21 +213,21 @@ export function Money() {
               value={budget}
               onChange={(e) => {
                 const val = e.target.value;
+                const version = ++budgetSaveVersion.current;
                 budgetDirty.current = true;
                 setBudget(val);
                 const trimmed = val.trim();
                 const parsed = Number(trimmed);
                 if (trimmed !== "" && (!Number.isSafeInteger(parsed) || parsed <= 0)) {
-                  setError("Enter a positive whole number for the monthly budget.");
+                  setBudgetError("Enter a positive whole number for the monthly budget.");
                   return;
                 }
-                const version = ++budgetSaveVersion.current;
                 setKv("money_budget", trimmed).then(
                   () => {
-                    if (version === budgetSaveVersion.current) setError("");
+                    if (version === budgetSaveVersion.current) setBudgetError("");
                   },
                   (err) => {
-                    if (version === budgetSaveVersion.current) setError(`Could not save: ${err}`);
+                    if (version === budgetSaveVersion.current) setBudgetError(`Could not save budget: ${err}`);
                   },
                 );
               }}
@@ -236,6 +236,7 @@ export function Money() {
               className={`${field} w-28`}
             />
           </div>
+          {budgetError && <p role="alert" className="text-sm text-red-600">{budgetError}</p>}
         </Stat>
         <Stat
           label="Balance"
@@ -288,10 +289,7 @@ export function Money() {
             min="1900-01-01"
             max="9999-12-31"
             value={date}
-            onChange={(e) => {
-              dateTouched.current = true;
-              setDate(e.target.value);
-            }}
+            onChange={(e) => setDateOverride(e.target.value)}
             aria-label="Date"
             required
             className={field}
@@ -323,13 +321,13 @@ export function Money() {
                   <div className="flex justify-between">
                     <span className={c === active ? "font-semibold" : ""}>{c}</span>
                     <span className="tabular-nums">
-                      {fmt(v)} · {Math.round((v / expense) * 100)}%
+                    {fmt(v)} · {Math.round((Number(v) / Number(expense)) * 100)}%
                     </span>
                   </div>
                   <div className="mt-1 h-1.5 rounded-full bg-stone-100 dark:bg-white/[0.08]">
                     <div
                       className="h-full rounded-full bg-[var(--accent)]"
-                      style={{ width: `${(v / expense) * 100}%` }}
+                      style={{ width: `${(Number(v) / Number(expense)) * 100}%` }}
                     />
                   </div>
                 </button>
@@ -397,7 +395,7 @@ function Stat({
   children,
 }: {
   label: string;
-  value: number;
+  value: bigint;
   unavailable: boolean;
   children?: ReactNode;
 }) {
@@ -410,8 +408,8 @@ function Stat({
         </span>
       ) : (
         <ValueFlash
-          value={value}
-          format={fmt}
+          value={Number(value)}
+          format={() => fmt(value)}
           label={label}
           className="stat-value -ml-1.5 text-[30px]! font-medium"
         />

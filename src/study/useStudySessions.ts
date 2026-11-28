@@ -43,6 +43,8 @@ export function useStudySessions() {
   const [listReady, setListReady] = useState(false);
   const [subscriptionAttempt, setSubscriptionAttempt] = useState(0);
   const [error, setError] = useState("");
+  const [listError, setListError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const draftSnap = useSyncExternalStore(subscribeDrafts, () => draftVersion, () => 0);
   const interactionError = useMemo(
     () => [...drafts.values()].find(d => d.sessionId === selected && d.error)?.error || "",
@@ -60,6 +62,7 @@ export function useStudySessions() {
     const cached = seen.get(sid);
     const merged = cached ? mergeSessionDrafts(sid, cached) : [];
     setError("");
+    setLoadError("");
     setSelected(sid); setSession(cached?.session); setInteractions(merged);
     setCanUndo(cached?.canUndo ?? false);
     remember("study-selected-session", sid);
@@ -70,6 +73,7 @@ export function useStudySessions() {
     selectedRef.current = created.id;
     generation.current++;
     setError("");
+    setLoadError("");
     setSelected(created.id);
     setSession(created);
     setInteractions([]);
@@ -90,10 +94,10 @@ export function useStudySessions() {
       } while (commits !== interactionCommits);
       const merged = mergeSessionDrafts(sid, next);
       seen.set(sid, { ...next, interactions: merged });
-      setError("");
+      setLoadError("");
       setSession(next.session); setInteractions(merged);
       setCanUndo(next.canUndo);
-    } catch (e) { if (active.current && version === generation.current) setError(errorMessage(e)); }
+    } catch (e) { if (active.current && version === generation.current) setLoadError(errorMessage(e)); }
     finally { if (active.current && version === generation.current) setLoading(false); }
   }, []);
   const refreshList = useCallback(async () => {
@@ -108,14 +112,14 @@ export function useStudySessions() {
         if (!validIds.has(draft.sessionId)) { drafts.delete(key); pruned = true; }
       }
       if (pruned) notifyDrafts();
-      setError("");
+      setListError("");
       setSessions(next);
       if (!next.some(s => s.id === selectedRef.current)) {
         select(next[0]?.id || "");
         if (!next.length) setLoading(false);
       }
       setListReady(true);
-    } catch (e) { if (active.current && version === listGeneration.current) { setError(errorMessage(e)); setLoading(false); } }
+    } catch (e) { if (active.current && version === listGeneration.current) { setListError(errorMessage(e)); setLoading(false); } }
   }, [select]);
   useEffect(() => {
     active.current = true;
@@ -138,7 +142,7 @@ export function useStudySessions() {
   const saveDraft = useCallback((draft: Draft) => {
     const key = keyFor(draft.sessionId, draft.responseId, draft.blockId);
     writes = writes.catch(() => {}).then(async () => {
-      if (drafts.get(key) !== draft || deleting.has(draft.sessionId)) return;
+      if (drafts.get(key) !== draft) return;
       try {
         await studyApi.setInteraction(draft.sessionId, draft.responseId, draft.definition, draft.value);
         interactionCommits++;
@@ -195,9 +199,12 @@ export function useStudySessions() {
     await refresh();
   }, [refresh, saveDraft]);
   const remove = useCallback(async (sid: string) => {
+    if (deleting.has(sid)) return;
     deleting.add(sid);
+    const removeSession = writes.catch(() => {}).then(() => studyApi.remove(sid));
+    writes = removeSession;
     try {
-      await studyApi.remove(sid);
+      await removeSession;
       seen.delete(sid);
       let changed = false;
       for (const [key, draft] of drafts) if (draft.sessionId === sid) { drafts.delete(key); changed = true; }
@@ -215,11 +222,10 @@ export function useStudySessions() {
   }, [refreshList]);
   const rename = useCallback(async (sid: string, title: string) => {
     const next = await studyApi.rename(sid, title);
-    generation.current++;
     const cached = seen.get(sid);
     if (cached) seen.set(sid, { ...cached, session: { ...cached.session, title: next.title } });
     if (selectedRef.current === sid) setSession(s => s && { ...s, title: next.title });
-    await refreshList();
-  }, [refreshList]);
-  return { sessions, session, interactions, canUndo, selected, select, hydrate, loading, error: error || interactionError, setError, setInteraction, refresh, retry, refreshList, remove, rename };
+    await Promise.all([refreshList(), selectedRef.current === sid ? load(sid) : undefined]);
+  }, [load, refreshList]);
+  return { sessions, session, interactions, canUndo, selected, select, hydrate, loading, error: error || loadError || listError || interactionError, setError, setInteraction, refresh, retry, refreshList, remove, rename };
 }

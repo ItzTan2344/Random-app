@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
+import { wikiLinks } from "./noteLinks";
 import "katex/dist/katex.min.css";
 
 let mermaidReady: Promise<typeof import("mermaid").default> | undefined;
@@ -40,35 +41,6 @@ export function Diagram({ source }: { source: string }) {
     return () => { cancelled = true; };
   }, [source, targetId]);
   return error ? <p role="alert">{error}</p> : svg ? <div className="nerd-diagram" dangerouslySetInnerHTML={{ __html: svg }} /> : <p role="status">Drawing diagram…</p>;
-}
-
-// Transform text nodes only: code blocks and existing links keep their contents.
-function wikiLinks() {
-  type Node = { type: string; value?: string; url?: string; children?: Node[] };
-  return (tree: Node) => {
-    function visit(node: Node) {
-      if (!node.children || node.type === "link" || node.type === "code" || node.type === "inlineCode") return;
-      node.children = node.children.flatMap(child => {
-        if (child.type !== "text" || !child.value) { visit(child); return [child]; }
-        const parts: Node[] = [];
-        let last = 0;
-        for (const match of child.value.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
-          parts.push({ type: "text", value: child.value.slice(last, match.index) });
-          const [rawTitle, alias] = match[1].split("|");
-          const title = rawTitle.trim();
-          if (!title) {
-            parts.push({ type: "text", value: match[0] });
-          } else {
-            parts.push({ type: "link", url: `#note=${encodeURIComponent(title)}`, children: [{ type: "text", value: alias || title }] });
-          }
-          last = match.index! + match[0].length;
-        }
-        parts.push({ type: "text", value: child.value.slice(last) });
-        return parts;
-      });
-    }
-    visit(tree);
-  };
 }
 
 // Blue supporting emphasis uses text nodes only; code, math and links stay literal.

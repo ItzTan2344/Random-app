@@ -14,6 +14,7 @@ test('stdio MCP initializes, advertises typed tools, forwards operations and han
   const received = [];
   let serverError;
   let forceNonJson = false;
+  let largeResult = false;
   const server = createServer(async (req, res) => {
     try {
       assert.equal(req.headers.authorization, 'Bearer testing');
@@ -23,7 +24,10 @@ test('stdio MCP initializes, advertises typed tools, forwards operations and han
         res.statusCode = 404; res.setHeader('content-type', 'text/html'); res.end('<html>Not Found</html>'); return;
       }
       res.setHeader('content-type', 'application/json');
-      if (envelope.operation === 'study_get_session') {
+      if (largeResult && ['study_get_session', 'study_append_response'].includes(envelope.operation)) {
+        const full = envelope.arguments.responseIndex === undefined;
+        res.end(JSON.stringify({ id: 's1', revision: 12, responses: [{ body: 'x'.repeat(full ? 10 * 1024 * 1024 : 3) }] }));
+      } else if (envelope.operation === 'study_get_session') {
         res.statusCode = 400; res.end(JSON.stringify({ code: 'not_found', message: 'Session not found' }));
       } else if (envelope.operation === 'study_update_response') {
         res.statusCode = 400; res.end(JSON.stringify({ code: 'conflict', message: 'Read the session again', currentRevision: 3 }));
@@ -71,6 +75,16 @@ test('stdio MCP initializes, advertises typed tools, forwards operations and han
     const tooLarge = await client.callTool({ name: 'study_append_response', arguments: { sessionId: 's1', expectedRevision: 0, requestId: 'big', response: { id: 'r', title: 'T', blocks: [{ id: 'b', type: 'markdown', body: 'x'.repeat(2 * 1024 * 1024) }] } } });
     assert.equal(tooLarge.isError, true);
     assert.equal(JSON.parse(tooLarge.content[0].text).code, 'validation');
+
+    largeResult = true;
+    const largeSession = await client.callTool({ name: 'study_get_session', arguments: { sessionId: 's1' } });
+    assert.equal(JSON.parse(largeSession.content[0].text).code, 'result_too_large');
+    const saved = await client.callTool({ name: 'study_append_response', arguments: toolArgs.study_append_response });
+    assert.equal(saved.isError, undefined);
+    assert.deepEqual(JSON.parse(saved.content[0].text), { id: 's1', revision: 12, responsesOmitted: true, responseCount: 1 });
+    const page = await client.callTool({ name: 'study_get_session', arguments: { sessionId: 's1', responseIndex: 0 } });
+    assert.deepEqual(JSON.parse(page.content[0].text).responses, [{ body: 'xxx' }]);
+    largeResult = false;
 
     forceNonJson = true;
     const nonJson = await client.callTool({ name: 'study_list_sessions', arguments: {} });

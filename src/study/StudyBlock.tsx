@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useId } from "react";
+import { Component, type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { Diagram, NotePreview } from "../NotePreview";
 import { ghost } from "../ui";
 import { HtmlArtifact } from "./HtmlArtifact";
@@ -14,6 +14,11 @@ export function StudyBlockView(props: { block: StudyBlock; state?: number | bool
 }
 function BlockContent({ block, state, onStateChange }: { block: StudyBlock; state?: number | boolean; onStateChange: (value: number | boolean) => void }) {
   const inputId = useId();
+  const range = useRef<HTMLInputElement>(null);
+  const output = useRef<HTMLOutputElement>(null);
+  useLayoutEffect(() => {
+    if (range.current && output.current) output.current.value = range.current.value;
+  }, [block, state]);
   switch (block.type) {
     case "markdown": return <NotePreview body={block.body} />;
     case "diagram": return <Diagram source={block.source} />;
@@ -25,7 +30,7 @@ function BlockContent({ block, state, onStateChange }: { block: StudyBlock; stat
     }
     case "slider": {
       const value = typeof state === "number" ? Math.max(block.min, Math.min(block.max, state)) : block.value;
-      return <div className="study-slider"><div><label htmlFor={inputId}>{block.label}</label><output htmlFor={inputId}>{value}</output></div>{block.description && <p>{block.description}</p>}<input id={inputId} type="range" min={block.min} max={block.max} step={block.step} value={value} onChange={e => onStateChange(Number(e.target.value))} /><footer><span>{block.minLabel ?? block.min}</span><span>{block.maxLabel ?? block.max}</span></footer></div>;
+      return <div className="study-slider"><div><label htmlFor={inputId}>{block.label}</label><output ref={output} htmlFor={inputId} /></div>{block.description && <p>{block.description}</p>}<input ref={range} id={inputId} type="range" min={block.min} max={block.max} step={block.step} value={value} onChange={e => onStateChange(Number(e.target.value))} /><footer><span>{block.minLabel ?? block.min}</span><span>{block.maxLabel ?? block.max}</span></footer></div>;
     }
   }
 }

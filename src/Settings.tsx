@@ -9,6 +9,7 @@ import {
   useAppearance,
   type Appearance,
 } from "./appearance";
+import { readWorkspacePreferences, saveWorkspacePreferences, workspaceDefaults, type WorkspacePreferences } from "./workspacePreferences";
 import { card, ghost } from "./ui";
 
 const THEMES = [
@@ -39,6 +40,14 @@ const ACCENTS = [
 export function Settings() {
   const [backupStatus, setBackupStatus] = useState("");
   const [backupPath, setBackupPath] = useState("");
+  const [preferences, setPreferences] = useState(readWorkspacePreferences);
+  function savePreferences(next: WorkspacePreferences) {
+    const saved = saveWorkspacePreferences(next);
+    if (saved) setPreferences(next);
+    setSaveError(!saved);
+    setStatus(saved ? "Preferences saved on this device." : "Could not save workspace preferences.");
+    return saved;
+  }
   const appearance = useAppearance();
   const [status, setStatus] = useState("");
   const [saveError, setSaveError] = useState(false);
@@ -109,6 +118,26 @@ export function Settings() {
             </div>
           </fieldset>
         </div>
+        <div className={`${card} settings-card mt-4`}>
+          <div className="setting-row">
+            <h3 className="section-title">Calendar week starts on</h3>
+            <SegmentedControl
+              label="Calendar week starts on"
+              className="interior-tabs w-full max-w-64"
+              options={[{ value: "monday", label: "Monday" }, { value: "sunday", label: "Sunday" }]}
+              value={preferences.sundayFirst ? "sunday" : "monday"}
+              onValueChange={(day) => savePreferences({ ...preferences, sundayFirst: day === "sunday" })}
+            />
+          </div>
+          <label className="setting-row">
+            <span>
+              <strong className="section-title">Timer sound</strong>
+              <span className="section-subtitle block">Chime when a focus session or break ends.</span>
+            </span>
+            <input type="checkbox" className="ui-check" checked={preferences.timerSound}
+              onChange={(e) => savePreferences({ ...preferences, timerSound: e.target.checked })} />
+          </label>
+        </div>
         <div className={`${card} settings-card mt-4 p-5`}>
           <h3 className="section-title">Local data backup</h3>
           <p className="section-subtitle">Create a separate copy of your tasks, transactions, notes, board, and study sessions. Backups contain personal data; keep them private.</p>
@@ -135,7 +164,12 @@ export function Settings() {
           </p>
           <button
             className={ghost}
-            onClick={() => update({ ...DEFAULT_APPEARANCE })}
+            onClick={() => {
+              const appearanceSaved = setAppearance({ ...DEFAULT_APPEARANCE });
+              const preferencesSaved = savePreferences(workspaceDefaults);
+              setSaveError(!appearanceSaved || !preferencesSaved);
+              setStatus(appearanceSaved && preferencesSaved ? "Defaults restored." : "Could not save all defaults.");
+            }}
           >
             Reset to defaults
           </button>

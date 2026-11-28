@@ -109,7 +109,7 @@ export function StudySessions() {
   }
   // Rendering blocks stringifies each one (keys, interaction matching); keep it off unrelated re-renders like typing or the shelf toggle.
   const { session, interactions, setInteraction } = workspace;
-  const responses = useMemo(() => session?.responses.map(response => <article className="study-response" key={response.id}>{response.prompt && <blockquote className="study-prompt">{response.prompt}</blockquote>}<h3>{response.title}</h3><div className="study-blocks">{response.blocks.map(block => {
+  const responses = useMemo(() => session?.responses.map(response => <article className="study-response" key={JSON.stringify([session.id, response.id])}>{response.prompt && <blockquote className="study-prompt">{response.prompt}</blockquote>}<h3>{response.title}</h3><div className="study-blocks">{response.blocks.map(block => {
     const interaction = interactions.find(i => i.responseId === response.id && i.blockId === block.id && JSON.stringify(i.definition) === JSON.stringify(block));
     return <StudyBlockView key={block.id} block={block} state={interaction?.value} onStateChange={value => setInteraction(response.id, block, value, session.id)} />;
   })}</div></article>), [session, interactions, setInteraction]);

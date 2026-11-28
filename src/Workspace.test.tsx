@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Calendar } from "./Calendar";
 import { Money } from "./Money";
@@ -93,6 +93,87 @@ test("Money ignores duplicate submissions while an insert is pending", async () 
   expect(inserts).toHaveBeenCalledTimes(1);
 });
 
+test("Money keeps an invalid budget alert after the preceding save completes", async () => {
+  const write = deferred<object>();
+  sql.execute.mockImplementation((query: string) =>
+    query.startsWith("INSERT INTO kv") ? write.promise : Promise.resolve({}));
+  render(<Money />);
+  const input = screen.getByLabelText("Monthly budget");
+  fireEvent.change(input, { target: { value: "100" } });
+  await waitFor(() => expect(sql.execute).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO kv"), ["money_budget", "100"]));
+  fireEvent.change(input, { target: { value: "-1" } });
+  await act(async () => { write.resolve({}); });
+  expect(screen.getByRole("alert").textContent).toContain("positive whole number");
+});
+
+test("an untouched transaction date uses the new day when submitted after midnight", async () => {
+  vi.setSystemTime(new Date(2026, 0, 4, 23, 59));
+  try {
+    render(<Money />);
+    const amount = screen.getByLabelText("Amount");
+    fireEvent.change(amount, { target: { value: "50" } });
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "Lunch" } });
+    vi.setSystemTime(new Date(2026, 0, 5, 0, 0));
+    fireEvent.submit(amount.closest("form")!);
+    await waitFor(() => expect(sql.execute).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO transactions"), [50, "expense", "Lunch", "", "2026-01-05"]));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Money keeps a one-unit balance when individually valid entries exceed the safe integer total", async () => {
+  const base = { category: "Test", note: "", date: today() };
+  sql.select.mockImplementation(async (query: string) => query.includes("FROM transactions WHERE") ? [
+    { ...base, id: 1, kind: "income", amount: Number.MAX_SAFE_INTEGER },
+    { ...base, id: 2, kind: "income", amount: 2 },
+    { ...base, id: 3, kind: "expense", amount: Number.MAX_SAFE_INTEGER },
+    { ...base, id: 4, kind: "expense", amount: 1 },
+  ] : []);
+  render(<Money />);
+  expect(await screen.findByText("Balance: 1")).toBeTruthy();
+});
+
+test("Calendar opened during a Tasks save sees the new task", async () => {
+  const insertion = deferred<object>();
+  let rows: Task[] = [];
+  sql.select.mockImplementation(async (query: string) => query.includes("FROM tasks") ? rows : []);
+  sql.execute.mockImplementation(async (query: string) => {
+    if (query.startsWith("INSERT INTO tasks")) {
+      await insertion.promise;
+      rows = [{ id: 1, title: "Saved before switch", kind: "", due: today(), done: 0, repeat: "", created_at: "" }];
+    }
+    return {};
+  });
+  const tasks = render(<Tasks />);
+  const title = screen.getByPlaceholderText("New task…");
+  fireEvent.change(title, { target: { value: "Saved before switch" } });
+  fireEvent.submit(title.closest("form")!);
+  tasks.unmount();
+  render(<Calendar />);
+  await act(async () => {});
+  expect(screen.queryByText("No tasks due on this day.")).toBeNull();
+  await act(async () => { insertion.resolve({}); });
+  expect(await screen.findByRole("checkbox", { name: "Saved before switch" })).toBeTruthy();
+});
+
+test("a task edit completing in the background preserves a newer draft", async () => {
+  const write = deferred<object>();
+  const task = { id: 1, title: "Draft target", kind: "", due: null, done: 0, repeat: "", created_at: "" };
+  sql.select.mockImplementation(async (query: string) => query.includes("FROM tasks") ? [task] : []);
+  sql.execute.mockImplementation((query: string) =>
+    query.startsWith("UPDATE tasks") ? write.promise : Promise.resolve({}));
+  render(<Tasks />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Draft target" }));
+  const save = screen.getByRole("button", { name: "Save" });
+  const title = within(save.closest("form")!).getByRole("textbox", { name: "Task title" }) as HTMLInputElement;
+  fireEvent.change(title, { target: { value: "First edit" } });
+  fireEvent.click(save);
+  fireEvent.change(title, { target: { value: "Newer edit" } });
+  await act(async () => { write.resolve({}); });
+  expect(title.isConnected).toBe(true);
+  expect(title.value).toBe("Newer edit");
+});
+
 test("Calendar waits for a successful read before declaring the day empty", async () => {
   const read = deferred<unknown[]>();
   sql.select.mockImplementation((query: string) => query.includes("FROM tasks") ? read.promise : Promise.resolve([]));
@@ -101,6 +182,21 @@ test("Calendar waits for a successful read before declaring the day empty", asyn
   await act(async () => read.reject(Error("offline")));
   expect(screen.getByRole("alert")).toBeTruthy();
   expect(screen.queryByText("No tasks due on this day.")).toBeNull();
+});
+
+test("Calendar ignores a late failure from a read superseded by a save", async () => {
+  const initial = deferred<Task[]>();
+  sql.select.mockImplementation(async (query: string) => query.includes("FROM tasks") ? initial.promise : []);
+  render(<Calendar />);
+  await waitFor(() => expect(sql.select).toHaveBeenCalledWith(expect.stringContaining("FROM tasks"), undefined));
+  const task = { id: 1, title: "Fresh task", kind: "", due: today(), done: 0, repeat: "", created_at: "" };
+  sql.select.mockImplementation(async (query: string) => query.includes("FROM tasks") ? [task] : []);
+  const title = screen.getByLabelText("Task title");
+  fireEvent.change(title, { target: { value: task.title } });
+  fireEvent.submit(title.closest("form")!);
+  await screen.findByRole("checkbox", { name: task.title });
+  await act(async () => { initial.reject(Error("earlier read failed")); });
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("Calendar adds to the selected day in the month it navigates to", async () => {
@@ -122,7 +218,7 @@ test("Sketch board applies the same history budget to strokes and Clear", async 
   const putImageData = vi.fn();
   const getImageData = vi.fn(() => ({}));
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    putImageData, getImageData, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+    putImageData, getImageData, fillRect() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo() {}, stroke() {},
   } as unknown as CanvasRenderingContext2D);
   vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("fixture");
   const { container } = render(<Whiteboard />);
@@ -141,6 +237,23 @@ test("Sketch board applies the same history budget to strokes and Clear", async 
     for (let i = 0; i < 7; i++) fireEvent.keyDown(window, { key: "z", ctrlKey: true });
   });
   expect(putImageData).toHaveBeenCalledTimes(5);
+});
+
+test("leaving the board during a pointer press persists the mark", async () => {
+  const arc = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    getImageData: () => ({}), fillRect() {}, beginPath() {}, arc, fill() {},
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("in-progress");
+  const { container, unmount } = render(<Whiteboard />);
+  const canvas = container.querySelector("canvas")!;
+  canvas.setPointerCapture = vi.fn();
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 160, 100));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Clear/ }).getAttribute("aria-disabled")).toBe("false"));
+  fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 12, clientY: 8 });
+  expect(arc).toHaveBeenCalledTimes(1);
+  unmount();
+  await waitFor(() => expect(sql.execute).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO kv"), ["whiteboard", "in-progress"]));
 });
 
 test("Tasks list named 'all' stays isolated from All filter and Clear completed, and guards duplicate submits", async () => {
@@ -203,7 +316,7 @@ test("Whiteboard ignores right-click and supports Caps Lock Ctrl+Z", async () =>
   const getImageData = vi.fn(() => ({}));
   const lineTo = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    putImageData, getImageData, fillRect() {}, beginPath() {}, moveTo() {}, lineTo, stroke() {},
+    putImageData, getImageData, fillRect() {}, beginPath() {}, arc() {}, fill() {}, moveTo() {}, lineTo, stroke() {},
   } as unknown as CanvasRenderingContext2D);
   vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("fixture");
   const { container } = render(<Whiteboard />);

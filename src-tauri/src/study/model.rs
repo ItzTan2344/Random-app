@@ -53,10 +53,12 @@ pub type Result<T> = std::result::Result<T, StudyError>;
 
 pub fn json_values_equal(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Number(na), Value::Number(nb)) => match (na.as_f64(), nb.as_f64()) {
-            (Some(fa), Some(fb)) => fa == fb,
-            _ => na == nb,
-        },
+        (Value::Number(na), Value::Number(nb)) if na.is_f64() || nb.is_f64() => {
+            match (na.as_f64(), nb.as_f64()) {
+                (Some(fa), Some(fb)) => fa == fb,
+                _ => na == nb,
+            }
+        }
         (Value::Array(aa), Value::Array(ab)) => {
             aa.len() == ab.len()
                 && aa

@@ -1,8 +1,5 @@
 use super::model::{Result, StudyError};
-use std::{
-    collections::{HashMap, VecDeque},
-    sync::Mutex,
-};
+use std::{collections::HashMap, sync::Mutex};
 use tauri::State;
 use uuid::Uuid;
 
@@ -10,14 +7,11 @@ pub const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src
 #[derive(Default)]
 pub struct ArtifactStore {
     items: HashMap<String, String>,
-    order: VecDeque<String>,
 }
 impl ArtifactStore {
     fn remove_by_url(&mut self, url: &str) {
-        if let Some(id) = url.rsplit('/').next()
-            && self.items.remove(id).is_some()
-        {
-            self.order.retain(|item| item != id);
+        if let Some(id) = url.rsplit('/').next() {
+            self.items.remove(id);
         }
     }
 }
@@ -27,7 +21,6 @@ impl Artifacts {
     pub fn clear(&self) {
         if let Ok(mut store) = self.0.lock() {
             store.items.clear();
-            store.order.clear();
         }
     }
     pub fn get(&self, id: &str) -> Option<String> {
@@ -62,7 +55,6 @@ pub fn study_artifact_create(
     }
     let id = Uuid::new_v4().to_string();
     store.items.insert(id.clone(), html);
-    store.order.push_back(id.clone());
     #[cfg(any(target_os = "windows", target_os = "android"))]
     let url = format!("http://study-artifact.localhost/{id}");
     #[cfg(not(any(target_os = "windows", target_os = "android")))]

@@ -88,13 +88,9 @@ pub async fn study_connection_start(state: State<'_, StudyState>) -> Result<Valu
 #[tauri::command]
 pub async fn study_connection_stop(state: State<'_, StudyState>) -> Result<Value> {
     let mut bridge = state.bridge.lock().await;
-    let removed = bridge.take();
-    let status = state.status(&bridge);
-    drop(bridge);
-    if let Some(removed) = removed {
-        let _ = tauri::async_runtime::spawn_blocking(move || drop(removed)).await;
-    }
-    Ok(status)
+    // Finish discovery cleanup before a new start can publish its connection file.
+    drop(bridge.take());
+    Ok(state.status(&bridge))
 }
 pub fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     use tauri::Manager;

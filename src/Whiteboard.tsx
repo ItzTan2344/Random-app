@@ -36,11 +36,11 @@ export function Whiteboard() {
     ctx().fillRect(0, 0, W, H);
   }
 
-  async function save() {
-    if (!loaded.current || !canvas.current) return;
+  async function save(board = canvas.current) {
+    if (!loaded.current || !board) return;
     const rev = ++saveRevision.current;
     try {
-      await setKv("whiteboard", canvas.current.toDataURL("image/png"));
+      await setKv("whiteboard", board.toDataURL("image/png"));
       if (mounted.current && rev === saveRevision.current) setError("");
     } catch (e) {
       if (mounted.current && rev === saveRevision.current) setError(`Could not save board: ${e}`);
@@ -48,6 +48,7 @@ export function Whiteboard() {
   }
 
   useEffect(() => {
+    const board = canvas.current;
     let active = true;
     mounted.current = true;
     loaded.current = false;
@@ -95,7 +96,7 @@ export function Whiteboard() {
       if (last.current !== null) {
         last.current = null;
         activePointer.current = null;
-        void save();
+        void save(board);
       }
       active = false;
       mounted.current = false;
@@ -121,7 +122,17 @@ export function Whiteboard() {
     rememberBoard();
     const p = point(e);
     last.current = p ?? { x: 0, y: 0 };
-    if (p) move(e);
+    if (!p) return;
+    const c = ctx();
+    c.fillStyle = color;
+    c.beginPath();
+    c.arc(p.x, p.y, strokeWidth(e) / 2, 0, 2 * Math.PI);
+    c.fill();
+  }
+
+  function strokeWidth(e: React.PointerEvent) {
+    if (color === ERASER) return size * 6;
+    return size * (e.pressure > 0 && e.pointerType === "pen" ? e.pressure * 2 : 1);
   }
 
   function move(e: React.PointerEvent) {
@@ -131,11 +142,7 @@ export function Whiteboard() {
     if (!p) return;
     const c = ctx();
     c.strokeStyle = color;
-    c.lineWidth =
-      color === ERASER
-        ? size * 6
-        : size *
-          (e.pressure > 0 && e.pointerType === "pen" ? e.pressure * 2 : 1);
+    c.lineWidth = strokeWidth(e);
     c.lineCap = c.lineJoin = "round";
     c.beginPath();
     c.moveTo(last.current.x, last.current.y);

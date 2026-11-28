@@ -143,8 +143,31 @@ impl Store {
                 Ok(Value::from(summaries))
             }
             "study_get_session" => {
-                deny_unknown_keys(&args, "arguments", &["sessionId"])?;
-                load(&self.connection, id(&args, "sessionId")?)
+                deny_unknown_keys(&args, "arguments", &["sessionId", "responseIndex"])?;
+                let mut session = load(&self.connection, id(&args, "sessionId")?)?;
+                if let Some(index) = args.get("responseIndex") {
+                    let index = index
+                        .as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                        .ok_or_else(|| {
+                            StudyError::invalid("responseIndex", "Expected a non-negative integer")
+                        })?;
+                    let responses = session["responses"]
+                        .as_array_mut()
+                        .ok_or_else(|| StudyError::new("storage", "Invalid stored responses"))?;
+                    let count = responses.len();
+                    if index >= count {
+                        return Err(StudyError::invalid(
+                            "responseIndex",
+                            "Response index is outside the session",
+                        ));
+                    }
+                    let response = responses.swap_remove(index);
+                    session["responses"] = json!([response]);
+                    session["responseIndex"] = json!(index);
+                    session["responseCount"] = json!(count);
+                }
+                Ok(session)
             }
             "study_list_notes" => {
                 deny_unknown_keys(&args, "arguments", &[])?;
@@ -229,7 +252,7 @@ impl Store {
             )
             .optional()?;
         if let Some((old_op, old_args, outcome)) = previous {
-            if old_op != op || !json_values_equal(&parse_stored_json(&old_args)?, args) {
+            if old_op != op || parse_stored_json(&old_args)? != *args {
                 return Err(StudyError::new(
                     "request_reused",
                     "requestId already belongs to a different request",
