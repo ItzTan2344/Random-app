@@ -372,3 +372,10 @@ test("opening a hidden note from the palette reveals its sidebar entry", async (
   rerender(<NerdRoom intent={{ kind: "open", seq: 1, id }} />);
   expect(screen.getByRole("button", { name: /Welcome to Nerd room/ })).toBeTruthy();
 });
+
+test("calendar describes the total number of tasks on a busy day", async () => {
+  sql.select.mockResolvedValue([1, 2, 3].map(id => ({ id, due: today(), title: "Task " + id, done: 0 })));
+  render(<Calendar />);
+  await screen.findByText("+1 more");
+  expect(screen.getByRole("button", { pressed: true, description: "3 tasks" })).toBeTruthy();
+});

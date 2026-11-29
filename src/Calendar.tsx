@@ -160,6 +160,7 @@ export function Calendar() {
                   if (d.getMonth() !== month)
                     setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
                 }}
+                aria-describedby={items.length ? `count-${key}` : undefined}
                 aria-pressed={key === selected}
                 aria-current={key === now ? "date" : undefined}
                 aria-label={d.toLocaleDateString(undefined, {
@@ -171,6 +172,7 @@ export function Calendar() {
                 data-outside={d.getMonth() !== month || undefined}
                 className="calendar-day flex flex-col items-start gap-0.5 overflow-hidden rounded-md border p-1.5 text-left text-xs"
               >
+                {items.length > 0 && <span id={`count-${key}`} className="sr-only">{items.length} {items.length === 1 ? "task" : "tasks"}</span>}
                 <span className="font-medium tabular-nums">{d.getDate()}</span>
                 {items.slice(0, 2).map((t) => (
                   <span
