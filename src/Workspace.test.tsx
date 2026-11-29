@@ -351,3 +351,13 @@ test("Whiteboard ignores right-click and supports Caps Lock Ctrl+Z", async () =>
   fireEvent.keyDown(window, { key: "Z", ctrlKey: true });
   expect(putImageData).toHaveBeenCalledTimes(1);
 });
+
+test("notes search explains an empty result and clears feedback on a match", async () => {
+  render(<NerdRoom />);
+  await screen.findByLabelText("Note Markdown");
+  const search = screen.getByLabelText("Search notes");
+  fireEvent.change(search, { target: { value: "missing-phrase" } });
+  expect(screen.getByText("No matching notes.")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "welcome" } });
+  expect(screen.queryByText("No matching notes.")).toBeNull();
+});

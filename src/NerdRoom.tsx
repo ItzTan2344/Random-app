@@ -94,12 +94,13 @@ export function NerdRoom({
     }
   }, [update]);
   const targetTitle = note?.title.trim().toLowerCase() ?? "";
+  const matchingNotes = notes.filter(n => `${n.title} ${n.body}`.toLowerCase().includes(query.toLowerCase()));
   const backlinks = note && targetTitle ? notes.filter(n => n.id !== note.id && outgoingNoteTitles(n).includes(targetTitle)) : [];
   return <section className={`nerd-room ${view === "sessions" ? "nerd-room-sessions" : ""}`}>
     <aside className="nerd-shelf">
       <div className="nerd-shelf-heading"><span>YOUR NOTES</span><button className={ghost} disabled={!ready} onClick={() => create()} aria-label="Create note">+ New</button></div>
       <input className={field} value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a thought…" aria-label="Search notes" />
-      <div className="nerd-note-list">{notes.filter(n => `${n.title} ${n.body}`.toLowerCase().includes(query.toLowerCase())).map(n => <button key={n.id} className={`nerd-note-item ${n.id === selected ? "is-selected" : ""}`} onClick={() => { setSelected(n.id); if (view === "board") setView("write"); }}><span>{n.title || "Untitled note"}</span><small>{n.body.replace(/[#*`>]/g, "").trim().slice(0, 65) || "A fresh page"}</small></button>)}{ready && !notes.length && <p className="nerd-hint">Start with one thing you're curious about.</p>}</div>
+      <div className="nerd-note-list">{matchingNotes.map(n => <button key={n.id} className={`nerd-note-item ${n.id === selected ? "is-selected" : ""}`} onClick={() => { setSelected(n.id); if (view === "board") setView("write"); }}><span>{n.title || "Untitled note"}</span><small>{n.body.replace(/[#*`>]/g, "").trim().slice(0, 65) || "A fresh page"}</small></button>)}{ready && notes.length > 0 && !matchingNotes.length && <p className="nerd-hint" role="status">No matching notes.</p>}{ready && !notes.length && <p className="nerd-hint">Start with one thing you're curious about.</p>}</div>
       <p className="nerd-shelf-footer">Connect a thought.<br />Follow it somewhere new.</p>
     </aside>
     <div className="nerd-desk">
