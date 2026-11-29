@@ -30,3 +30,15 @@ Kept: once the deadline has elapsed, Pause leaves the timer running so its next 
 Next time: revisit Calendar task counts and Notes search feedback in a fresh run. No user decision required for this run.
 
 Browser smoke checks covered palette commands, calendar navigation, the Notes search field, and timer controls. Browser mode lacks Tauri storage. Native desktop and live screen-reader behavior were not exercised. Commits used a command-scoped Codex identity because Git had no author configured.
+
+## Run 2026-11-29
+
+Clean baseline from main. Build, 10 Node tests and 46 Vitest tests passed.
+
+1. Notes search feedback. Candidates were a no-match message (explain a blank list, small), reveal a palette-selected note (keep selection visible, small), and calendar task counts (find busy days by ear, small).
+Kept. Regression failed first, then the build and 57 tests passed. The status disappears on a match. Next: reveal a note opened from the palette.
+2. Reveal opened notes. Candidates were clearing a stale filter after a palette jump (small, visible selection), showing body snippets around matches (medium, context), and retaining matching filters (small, preserve narrowed list).
+Kept. Opening a palette result clears the sidebar filter, consistent with creating a note. The hidden-button regression failed before the change. Build and 58 tests passed. Next: calendar task counts.
+3. Calendar day descriptions. Candidates were exposing task totals (small, hear busy days), keyboard grid navigation (medium, faster traversal), and exposing task titles on focus (small, potentially verbose).
+Kept. The accessible-description query failed before the change and passed afterward, including a day with more tasks than fit in the cell. Build and 59 tests passed. Next: evaluate calendar keyboard navigation with a keyboard user.
+Stopped after three iterations. Remaining candidates change interaction preferences without a demonstrated problem. No reverts or user decisions. Browser smoke check found 42 calendar days and the Notes search control. Data-backed behavior was covered with mocked SQL. Native desktop, Rust and a live screen reader were not exercised.
