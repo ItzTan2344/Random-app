@@ -361,3 +361,14 @@ test("notes search explains an empty result and clears feedback on a match", asy
   fireEvent.change(search, { target: { value: "welcome" } });
   expect(screen.queryByText("No matching notes.")).toBeNull();
 });
+
+test("opening a hidden note from the palette reveals its sidebar entry", async () => {
+  const id = "selected-note";
+  sql.select.mockResolvedValue([{ value: JSON.stringify([{ id, title: "Welcome to Nerd room", body: "" }]) }]);
+  const { rerender } = render(<NerdRoom />);
+  await screen.findByLabelText("Note Markdown");
+  const search = screen.getByLabelText("Search notes");
+  fireEvent.change(search, { target: { value: "absent" } });
+  rerender(<NerdRoom intent={{ kind: "open", seq: 1, id }} />);
+  expect(screen.getByRole("button", { name: /Welcome to Nerd room/ })).toBeTruthy();
+});

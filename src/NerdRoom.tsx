@@ -71,6 +71,7 @@ export function NerdRoom({
       setQuery("");
     } else if (intent.kind === "open" && intent.id) {
       if (notesRef.current.some(n => n.id === intent.id)) {
+        setQuery("");
         setSelected(intent.id);
         setView("write");
       }
