@@ -23,3 +23,18 @@
   - Added UI integration test in `src/Workspace.test.tsx`.
 - **Verification:** `npx vitest run src/taskParser.test.ts src/Workspace.test.tsx` (25 passed) and `npm run build` (pass). Note: browser dev server doesn't have Tauri SQLite; verified UI interaction via Vitest + React Testing Library.
 - **Next ideas:** Money inline edit + 6-month trend chart + CSV export; Nerd Room split view & knowledge graph; FocusTimer customizable durations + daily session tracking.
+
+## Iteration 2 — Money Inline Editing, 6-Month Cash Flow Chart & CSV Export
+- **Sources:**
+  - Monarch Money & Actual Budget cash-flow UX comparisons (clickable 6-month trend bar charts that jump to/filter that month).
+  - Reddit `r/personalfinance` & `r/budget` consensus on CSV export as a non-negotiable data ownership feature.
+- **Pitched ideas:**
+  1. **Picked:** Users can now edit any Money transaction inline, compare 6 months of income vs. expenses on an interactive bar chart (click any month to jump to it), and export the current month's transactions to CSV.
+  2. Users can now write and preview Markdown side-by-side in Nerd Room and explore an interactive `[[note]]` knowledge graph.
+  3. Users can now customize Focus/Break durations, attach a task to the focus timer, and see their daily completed focus sessions.
+- **Shipped:**
+  - Added `src/moneyUtils.ts` + `src/moneyUtils.test.ts` (6-month series builder crossing year boundaries, RFC 4180 CSV exporter with spreadsheet formula-injection protection).
+  - Upgraded `src/Money.tsx` with inline transaction editing (`Edit` / `Save` / `Cancel` + `Escape`), an interactive 6-month Income vs. Expenses grouped bar chart where clicking any month switches to it, and an `Export CSV` button.
+  - Added UI integration test in `src/Workspace.test.tsx`.
+- **Verification:** `npx vitest run src/moneyUtils.test.ts src/Workspace.test.tsx` (25 passed) and `npm run build` (pass).
+- **Next ideas:** Nerd Room split-screen live preview + interactive knowledge graph; FocusTimer customizable durations + daily Pomodoro counter; Calendar drag/quick-reschedule.

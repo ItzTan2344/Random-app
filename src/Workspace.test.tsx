@@ -411,3 +411,52 @@ test("Tasks smart quick-add parses #list, due date, and repeat with a plain-text
     ),
   );
 });
+
+test("Money supports inline transaction editing, 6-month cash flow navigation, and CSV export", async () => {
+  const ym = today().slice(0, 7);
+  const txn: Txn = { id: 7, amount: 150, kind: "expense", category: "Groceries", note: "Market", date: `${ym}-02` };
+  sql.select.mockImplementation(async (query: string) => {
+    if (query.includes("FROM transactions WHERE")) return [txn];
+    if (query.includes("GROUP BY month, kind")) {
+      return [
+        { month: "2026-10", kind: "income", total: 4000 },
+        { month: ym, kind: "expense", total: 150 },
+      ];
+    }
+    return [];
+  });
+  sql.execute.mockResolvedValue({});
+
+  render(<Money />);
+  fireEvent.click(await screen.findByRole("button", { name: `Edit Groceries ${ym}-02` }));
+  fireEvent.change(screen.getByLabelText("Edit amount"), { target: { value: "225" } });
+  fireEvent.change(screen.getByLabelText("Edit note"), { target: { value: "Fresh market" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sql.execute).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE transactions SET"),
+      [225, "expense", "Groceries", "Fresh market", `${ym}-02`, 7],
+    ),
+  );
+
+  // 6-month chart renders and clicking a bar switches months
+  const prevBar = await screen.findByRole("button", { name: /2026-10: income 4,000, expenses 0/ });
+  fireEvent.click(prevBar);
+  expect((screen.getByLabelText("Month") as HTMLInputElement).value).toBe("2026-10");
+
+  // CSV export button is available and triggers download without throwing
+  const createObjectURL = vi.fn(() => "blob:test");
+  const revokeObjectURL = vi.fn();
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
+  try {
+    fireEvent.click(await screen.findByRole("button", { name: "Export CSV" }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:test");
+  } finally {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+  }
+});

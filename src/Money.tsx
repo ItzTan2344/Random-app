@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { getKv, isValidIsoDate, readWorkspaceData, setKv, today, writeWorkspaceData, type Txn } from "./db";
+import { buildCashFlowSeries, recentMonths, transactionsToCsv, type MonthSummary, type TrendRow } from "./moneyUtils";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
 import { ValueFlash } from "./components/interior/value-flash";
@@ -23,6 +24,7 @@ const fmt = (n: number | bigint) => n.toLocaleString(); // ponytail: no currency
 export function Money() {
   const [rows, setRows] = useState<{ month: string; txns: Txn[] }>();
   const [categories, setCategories] = useState<string[]>([]);
+  const [trend, setTrend] = useState<MonthSummary[]>([]);
   const [month, setMonth] = useState(() => today().slice(0, 7)); // YYYY-MM
   const selectedMonth = useRef(month);
   const loadVersion = useRef(0);
@@ -38,8 +40,17 @@ export function Money() {
   const [budgetError, setBudgetError] = useState("");
   const [budget, setBudget] = useState(""); // monthly spending limit, same for every month
   const [only, setOnly] = useState(""); // category filter for the history list
+  const [editing, setEditing] = useState<{
+    id: number;
+    kind: Txn["kind"];
+    amount: string;
+    category: string;
+    note: string;
+    date: string;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
+  const submittingEdit = useRef(false);
   const budgetDirty = useRef(false);
   const budgetSaveVersion = useRef(0);
   const monthLoaded = rows?.month === month;
@@ -56,11 +67,21 @@ export function Money() {
       );
       if (!current()) return;
       setRows({ month: forMonth, txns });
+      setEditing((cur) => (cur && txns.some((t) => t.id === cur.id) ? cur : null));
       setError(message => message.startsWith("Database unavailable") ? "" : message);
       const categories = await readWorkspaceData<{ category: string }[]>(
         "SELECT DISTINCT category FROM transactions ORDER BY category",
       );
-      if (current()) setCategories(categories.map((r) => r.category));
+      if (!current()) return;
+      setCategories(categories.map((r) => r.category));
+      const months = recentMonths(forMonth, 6);
+      if (months.length > 0) {
+        const trendRows = await readWorkspaceData<TrendRow[]>(
+          "SELECT substr(date, 1, 7) AS month, kind, SUM(amount) AS total FROM transactions GROUP BY month, kind HAVING month >= $1 AND month <= $2",
+          [months[0], months[months.length - 1]],
+        );
+        if (current()) setTrend(buildCashFlowSeries(forMonth, trendRows, 6));
+      }
     } catch (e) {
       if (current()) throw e;
     }
@@ -117,6 +138,39 @@ export function Money() {
       submitting.current = false;
       setSaving(false);
     }
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editing || submittingEdit.current) return;
+    const n = Number(editing.amount);
+    const c = editing.category.trim();
+    if (!Number.isSafeInteger(n) || !(n > 0) || !c || !isValidIsoDate(editing.date)) {
+      setError("Enter a positive whole amount, category, and valid date (1900–9999).");
+      return;
+    }
+    submittingEdit.current = true;
+    try {
+      const target = editing;
+      const saved = await run(
+        "UPDATE transactions SET amount = $1, kind = $2, category = $3, note = $4, date = $5 WHERE id = $6",
+        [n, target.kind, c, target.note.trim(), target.date, target.id],
+      );
+      if (saved) setEditing((cur) => (cur === target ? null : cur));
+    } finally {
+      submittingEdit.current = false;
+    }
+  }
+
+  function exportCsv() {
+    const csv = transactionsToCsv(history);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = active ? `transactions-${month}-${active}.csv` : `transactions-${month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   const income = txns
@@ -306,6 +360,61 @@ export function Money() {
         </p>
       )}
 
+      {trend.some((m) => m.income > 0n || m.expense > 0n) && (
+        <div className={`${card} space-y-3 p-5`} aria-label="6-month cash flow">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="section-title">6-month cash flow</h2>
+            <div className="flex items-center gap-3 text-xs text-stone-500">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" /> Income
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-2 w-2 rounded-full bg-[var(--accent)]" /> Expenses
+              </span>
+            </div>
+          </div>
+          {(() => {
+            const maxVal = trend.reduce(
+              (mx, m) => (m.income > mx ? m.income : m.expense > mx ? m.expense : mx),
+              1n,
+            );
+            const pct = (v: bigint) => (v === 0n ? 0 : Math.max(4, Math.round((Number(v) / Number(maxVal)) * 100)));
+            return (
+              <div className="grid grid-cols-6 gap-2 pt-1">
+                {trend.map((m) => {
+                  const isCurrent = m.month === month;
+                  return (
+                    <button
+                      key={m.month}
+                      type="button"
+                      onClick={() => chooseMonth(m.month)}
+                      aria-pressed={isCurrent}
+                      aria-label={`${m.month}: income ${fmt(m.income)}, expenses ${fmt(m.expense)}`}
+                      title={`${m.month} · Income ${fmt(m.income)} · Expenses ${fmt(m.expense)}`}
+                      className={`flex flex-col items-center gap-1.5 rounded-lg p-2 transition-colors ${isCurrent ? "bg-stone-100 dark:bg-white/[0.08]" : "hover:bg-stone-50 dark:hover:bg-white/[0.04]"}`}
+                    >
+                      <div className="flex h-24 w-full items-end justify-center gap-1.5">
+                        <div
+                          className="w-3 rounded-t bg-emerald-500/85 transition-all"
+                          style={{ height: `${pct(m.income)}%` }}
+                        />
+                        <div
+                          className="w-3 rounded-t bg-[var(--accent)] transition-all"
+                          style={{ height: `${pct(m.expense)}%` }}
+                        />
+                      </div>
+                      <span className={`text-xs tabular-nums ${isCurrent ? "font-semibold" : "text-stone-500"}`}>
+                        {m.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
       {top.length > 0 && (
         <div className={`${card} space-y-4 p-5`}>
           <h2 className="section-title">Where it goes</h2>
@@ -344,40 +453,122 @@ export function Money() {
             {active} only · show all
           </button>
         )}
+        {history.length > 0 && (
+          <button
+            type="button"
+            className={`${ghost} ml-auto`}
+            onClick={exportCsv}
+          >
+            Export CSV
+          </button>
+        )}
       </div>
       <ul
         className={`${card} divide-y divide-stone-100 dark:divide-white/[0.06] ${txns.length ? "" : "hidden"}`}
       >
-        {history.map((t) => (
-          <li key={t.id} className="flex items-center gap-3 px-3.5 py-2.5">
-            <span className="font-mono text-[12px] tabular-nums text-stone-500">
-              {t.date}
-            </span>
-            <button
-              className={chip}
-              title="Show only this category"
-              onClick={() => toggle(t.category)}
-            >
-              {t.category}
-            </button>
-            <span className="min-w-0 flex-1 truncate text-sm">{t.note}</span>
-            <span
-              className={`text-[14px] font-medium tabular-nums ${t.kind === "income" ? "text-emerald-600 dark:text-emerald-400" : ""}`}
-            >
-              {t.kind === "income" ? "+" : "−"}
-              {fmt(t.amount)}
-            </span>
-            <HoldToConfirm
-              duration={700}
-              confirmLabel="Deleting…"
-              onConfirm={() =>
-                run("DELETE FROM transactions WHERE id = $1", [t.id])
-              }
-            >
-              Delete
-            </HoldToConfirm>
-          </li>
-        ))}
+        {history.map((t) =>
+          editing?.id === t.id ? (
+            <li key={t.id} className="px-3.5 py-2.5">
+              <form
+                onSubmit={saveEdit}
+                onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <select
+                  value={editing.kind}
+                  onChange={(e) => setEditing({ ...editing, kind: e.target.value as Txn["kind"] })}
+                  aria-label="Edit kind"
+                  className={field}
+                >
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={editing.amount}
+                  onChange={(e) => setEditing({ ...editing, amount: e.target.value })}
+                  aria-label="Edit amount"
+                  className={`${field} w-28`}
+                />
+                <input
+                  value={editing.category}
+                  onChange={(e) => setEditing({ ...editing, category: e.target.value })}
+                  aria-label="Edit category"
+                  list="categories"
+                  className={`${field} w-32`}
+                />
+                <input
+                  value={editing.note}
+                  onChange={(e) => setEditing({ ...editing, note: e.target.value })}
+                  placeholder="Note"
+                  aria-label="Edit note"
+                  className={`${field} min-w-32 flex-1`}
+                />
+                <input
+                  type="date"
+                  min="1900-01-01"
+                  max="9999-12-31"
+                  value={editing.date}
+                  onChange={(e) => setEditing({ ...editing, date: e.target.value })}
+                  aria-label="Edit date"
+                  className={field}
+                />
+                <button className={primary}>Save</button>
+                <button type="button" className={ghost} onClick={() => setEditing(null)}>
+                  Cancel
+                </button>
+              </form>
+            </li>
+          ) : (
+            <li key={t.id} className="flex items-center gap-3 px-3.5 py-2.5">
+              <span className="font-mono text-[12px] tabular-nums text-stone-500">
+                {t.date}
+              </span>
+              <button
+                className={chip}
+                title="Show only this category"
+                onClick={() => toggle(t.category)}
+              >
+                {t.category}
+              </button>
+              <span className="min-w-0 flex-1 truncate text-sm">{t.note}</span>
+              <span
+                className={`text-[14px] font-medium tabular-nums ${t.kind === "income" ? "text-emerald-600 dark:text-emerald-400" : ""}`}
+              >
+                {t.kind === "income" ? "+" : "−"}
+                {fmt(t.amount)}
+              </span>
+              <button
+                type="button"
+                className={ghost}
+                aria-label={`Edit ${t.category} ${t.date}`}
+                onClick={() =>
+                  setEditing({
+                    id: t.id,
+                    kind: t.kind,
+                    amount: String(t.amount),
+                    category: t.category,
+                    note: t.note,
+                    date: t.date,
+                  })
+                }
+              >
+                Edit
+              </button>
+              <HoldToConfirm
+                duration={700}
+                confirmLabel="Deleting…"
+                onConfirm={() =>
+                  run("DELETE FROM transactions WHERE id = $1", [t.id])
+                }
+              >
+                Delete
+              </HoldToConfirm>
+            </li>
+          ),
+        )}
       </ul>
       {monthLoaded && txns.length === 0 && !error && (
         <p className={`${card} px-4 py-8 text-center text-sm text-stone-500`}>
