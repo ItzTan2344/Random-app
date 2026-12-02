@@ -379,3 +379,35 @@ test("calendar describes the total number of tasks on a busy day", async () => {
   await screen.findByText("+1 more");
   expect(screen.getByRole("button", { pressed: true, description: "3 tasks" })).toBeTruthy();
 });
+
+test("Tasks smart quick-add parses #list, due date, and repeat with a plain-text escape hatch", async () => {
+  sql.select.mockResolvedValue([]);
+  sql.execute.mockResolvedValue({});
+  render(<Tasks />);
+  const input = screen.getByPlaceholderText("New task…");
+  fireEvent.change(input, { target: { value: "Review PR #coding tomorrow weekly" } });
+  const preview = screen.getByRole("status", { name: "Quick-add preview" });
+  expect(within(preview).getByText("Review PR")).toBeTruthy();
+  expect(within(preview).getByText("#coding")).toBeTruthy();
+  expect(within(preview).getByText("Tomorrow")).toBeTruthy();
+  expect(within(preview).getByText("↻ weekly")).toBeTruthy();
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() =>
+    expect(sql.execute).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT INTO tasks"),
+      ["Review PR", "coding", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "weekly"],
+    ),
+  );
+
+  sql.execute.mockClear();
+  fireEvent.change(input, { target: { value: "Call mom tomorrow" } });
+  fireEvent.click(screen.getByRole("button", { name: "Keep as text" }));
+  expect(screen.queryByRole("status", { name: "Quick-add preview" })).toBeNull();
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() =>
+    expect(sql.execute).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT INTO tasks"),
+      ["Call mom tomorrow", "", null, ""],
+    ),
+  );
+});

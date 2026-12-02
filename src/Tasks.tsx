@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { dueLabel, isValidIsoDate, readWorkspaceData, today, toggleTask, writeWorkspaceData, type Task } from "./db";
+import { parseTaskInput } from "./taskParser";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
 import { ProgressBar } from "./components/interior/progress-bar";
@@ -33,6 +34,7 @@ export function Tasks({
   const [kind, setKind] = useState("");
   const [due, setDue] = useState("");
   const [repeat, setRepeat] = useState<Task["repeat"]>("");
+  const [plainText, setPlainText] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Task | null>(null); // draft of the row being edited
   const [saving, setSaving] = useState(false);
@@ -91,11 +93,21 @@ export function Tasks({
     e.preventDefault();
     if (submitting.current) return;
     const submittedTitle = title;
-    const t = submittedTitle.trim();
-    if (!t) return;
+    const raw = submittedTitle.trim();
+    if (!raw) return;
+    const parsedInput = !plainText ? parseTaskInput(raw, today()) : null;
+    const submittedKind = kind.trim();
     const submittedDue = due;
     const submittedRepeat = repeat;
-    const effectiveDue = submittedDue || (submittedRepeat ? today() : null);
+    const useParsedKind = !submittedKind && !!parsedInput?.kind;
+    const useParsedDue = !submittedDue && !!parsedInput?.due;
+    const useParsedRepeat = !submittedRepeat && !!parsedInput?.repeat;
+    const applyParsed = useParsedKind || useParsedDue || useParsedRepeat;
+    const finalTitle = applyParsed && parsedInput ? parsedInput.title : raw;
+    const finalKind = submittedKind || (parsedInput?.kind ?? "");
+    const finalRepeat = submittedRepeat || (parsedInput?.repeat ?? "");
+    const finalDue = submittedDue || (parsedInput?.due ?? "");
+    const effectiveDue = finalDue || (finalRepeat ? today() : null);
     if (effectiveDue !== null && !isValidIsoDate(effectiveDue)) {
       setError("Enter a valid due date between 1900 and 9999.");
       return;
@@ -105,12 +117,13 @@ export function Tasks({
     try {
       const saved = await run(
         "INSERT INTO tasks (title, kind, due, repeat) VALUES ($1, $2, $3, $4)",
-        [t, kind.trim(), effectiveDue, submittedRepeat], // a repeating task needs a date to repeat from
+        [finalTitle, finalKind, effectiveDue, finalRepeat], // a repeating task needs a date to repeat from
       );
       if (!saved) return;
       setTitle((cur) => (cur === submittedTitle ? "" : cur));
       setDue((cur) => (cur === submittedDue ? "" : cur));
       setRepeat((cur) => (cur === submittedRepeat ? "" : cur));
+      setPlainText(false);
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -254,6 +267,11 @@ export function Tasks({
   const completed = allTasks.length - open.length;
   const dueToday = open.filter((t) => t.due === now).length;
   const overdue = open.filter((t) => t.due && t.due < now).length;
+  const parsed = !plainText && title.trim() ? parseTaskInput(title, now) : null;
+  const previewKind = !kind.trim() && parsed?.kind ? parsed.kind : null;
+  const previewDue = !due && parsed?.due ? parsed.due : null;
+  const previewRepeat = !repeat && parsed?.repeat ? parsed.repeat : null;
+  const hasPreview = Boolean(previewKind || previewDue || previewRepeat);
 
   return (
     <section className="task-layout">
@@ -262,7 +280,10 @@ export function Tasks({
           <form onSubmit={add} className="capture-form">
             <input
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (!e.target.value.trim()) setPlainText(false);
+              }}
               placeholder="New task…"
               autoFocus={!focusTask}
               aria-label="Task title"
@@ -302,6 +323,26 @@ export function Tasks({
               <Icon name="plus" size={15} /> Add task
             </button>
           </form>
+          {hasPreview && parsed ? (
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-stone-500" role="status" aria-label="Quick-add preview">
+              <span>Quick add:</span>
+              <strong className="font-medium text-stone-800 dark:text-stone-200">{parsed.title}</strong>
+              {previewKind && <span className={chip}>#{previewKind}</span>}
+              {previewDue && <span className={chip} title={previewDue}>{dueLabel(previewDue, now)}</span>}
+              {previewRepeat && <span className={chip}>↻ {previewRepeat}</span>}
+              <button
+                type="button"
+                className={`${ghost} ml-auto h-6! px-2! text-[11px]!`}
+                onClick={() => setPlainText(true)}
+              >
+                Keep as text
+              </button>
+            </div>
+          ) : (
+            <p className="mt-2 text-[11px] text-stone-400">
+              Tip: type <code>#list</code>, <code>tomorrow</code>, <code>fri</code>, <code>in 3d</code>, or <code>weekly</code> to auto-fill.
+            </p>
+          )}
         </div>
         <div className="task-toolbar">
           {filters.length === 1 ? (
