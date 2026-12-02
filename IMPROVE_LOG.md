@@ -38,3 +38,18 @@
   - Added UI integration test in `src/Workspace.test.tsx`.
 - **Verification:** `npx vitest run src/moneyUtils.test.ts src/Workspace.test.tsx` (25 passed) and `npm run build` (pass).
 - **Next ideas:** Nerd Room split-screen live preview + interactive knowledge graph; FocusTimer customizable durations + daily Pomodoro counter; Calendar drag/quick-reschedule.
+
+## Iteration 3 — Nerd Room Split-Screen Live Preview, Interactive Note Graph & Markdown Export
+- **Sources:**
+  - Obsidian / Typora / Logseq UX comparisons highlighting split-pane live preview and interactive `[[note]]` graph exploration as flagship knowledge-management features.
+  - Reddit `r/ObsidianMD` feedback requesting deterministic (non-randomized) graph node placement.
+- **Pitched ideas:**
+  1. **Picked:** Users can now write and preview Markdown/LaTeX/Mermaid side-by-side (`Split`), explore a deterministic interactive `[[note]]` Knowledge Graph (`Graph`, including dashed ghost nodes for uncreated links), and export any note as `.md`.
+  2. Users can now customize Focus/Break durations, see daily completed focus sessions, and track focus minutes.
+  3. Users can now switch Calendar between Month and Week views and reschedule tasks across days.
+- **Shipped:**
+  - Added `src/NoteGraph.tsx` + `src/NoteGraph.test.tsx`: deterministic force-relaxed SVG knowledge graph showing notes, links, and uncreated `[[targets]]` (click to open or create, hover to highlight neighborhood).
+  - Updated `src/NerdRoom.tsx` and `src/index.css` with `Split` side-by-side live preview, `Graph` view, and `Export .md` download button.
+  - Added UI integration test in `src/Workspace.test.tsx`.
+- **Verification:** `npx vitest run src/NoteGraph.test.tsx src/Workspace.test.tsx` (25 passed) and `npm run build` (pass).
+- **Next ideas:** Customizable Focus Timer durations + daily completed session counter; Calendar Week view; Command Palette quick actions.

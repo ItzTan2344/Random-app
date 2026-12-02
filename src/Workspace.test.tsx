@@ -11,7 +11,7 @@ import { today, type Task, type Txn } from "./db";
 
 const sql = vi.hoisted(() => ({ execute: vi.fn(), select: vi.fn() }));
 vi.mock("@tauri-apps/plugin-sql", () => ({ default: { load: async () => sql } }));
-vi.mock("./NotePreview", () => ({ NotePreview: () => null }));
+vi.mock("./NotePreview", () => ({ NotePreview: ({ body }: { body: string }) => <div data-testid="note-preview">{body}</div> }));
 vi.mock("./study/StudySessions", () => ({ StudySessions: () => null }));
 
 function deferred<T>() {
@@ -459,4 +459,26 @@ test("Money supports inline transaction editing, 6-month cash flow navigation, a
     URL.createObjectURL = origCreate;
     URL.revokeObjectURL = origRevoke;
   }
+});
+
+test("Nerd room Split view live-previews Markdown and Graph view navigates linked notes", async () => {
+  const initialNotes = [
+    { id: "n1", title: "Vectors", body: "See [[Matrices]] for more." },
+    { id: "n2", title: "Matrices", body: "Built from [[Vectors]]." },
+  ];
+  sql.select.mockResolvedValue([{ value: JSON.stringify(initialNotes) }]);
+  sql.execute.mockResolvedValue({});
+
+  render(<NerdRoom />);
+  await screen.findByLabelText("Note Markdown");
+
+  fireEvent.click(screen.getByRole("button", { name: "Split" }));
+  const editor = screen.getByLabelText("Note Markdown");
+  fireEvent.change(editor, { target: { value: "# Live Heading\n\nSee [[Matrices]] and [[Tensors]]." } });
+  expect(screen.getByTestId("note-preview").textContent).toContain("Live Heading");
+
+  fireEvent.click(screen.getByRole("button", { name: "Graph" }));
+  expect(screen.getByRole("img", { name: "Note knowledge graph" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Create linked note tensors" }));
+  expect((screen.getByLabelText("Note title") as HTMLInputElement).value).toBe("tensors");
 });

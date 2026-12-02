@@ -992,6 +992,13 @@ h1 {
 .nerd-empty h2 { font-family: var(--serif); font-size: 30px; }
 .nerd-empty p { margin: 12px 0 24px; color: var(--muted); }
 .nerd-board { padding: 16px; }
+.nerd-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); }
+.nerd-split > .nerd-editor { padding: 18px 24px; border-right: 1px solid var(--line); }
+.nerd-split-preview { min-width: 0; overflow: auto; max-height: 560px; }
+.nerd-split-preview > .nerd-prose { padding: 18px 24px; }
+.nerd-graph-wrap { display: flex; flex-direction: column; min-height: 520px; }
+.nerd-graph-svg { width: 100%; flex: 1; min-height: 460px; color: var(--ink); }
+@media (max-width: 900px) { .nerd-split { grid-template-columns: 1fr; } .nerd-split > .nerd-editor { border-right: 0; border-bottom: 1px solid var(--line); } }
 .nerd-prose { min-height: 390px; padding: 12px 36px 32px; overflow-wrap: anywhere; line-height: 1.85; font-size: 14px; }
 .nerd-prose > * + * { margin-top: 16px; }
 .nerd-prose h1, .nerd-prose h2, .nerd-prose h3 { font-family: var(--serif); line-height: 1.3; font-weight: 500; }
