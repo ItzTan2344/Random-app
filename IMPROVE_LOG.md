@@ -53,3 +53,18 @@
   - Added UI integration test in `src/Workspace.test.tsx`.
 - **Verification:** `npx vitest run src/NoteGraph.test.tsx src/Workspace.test.tsx` (25 passed) and `npm run build` (pass).
 - **Next ideas:** Customizable Focus Timer durations + daily completed session counter; Calendar Week view; Command Palette quick actions.
+
+## Iteration 4 — Customizable Focus Timer & Daily Session Tracker
+- **Sources:**
+  - Reddit `r/productivity` & `r/Pomodoro` recommendations for Pomofocus, Session, and TickTick highlighting custom focus/break durations and daily completed session/minute tracking.
+- **Pitched ideas:**
+  1. **Picked:** Users can now customize Focus and Break durations in Settings (with `25/5`, `50/10`, and `15/3` presets), see a live progress bar while a session runs, and track today's completed focus sessions and minutes right in the sidebar.
+  2. Users can now toggle Calendar between Month and Week views.
+  3. Users can now filter Tasks by Today, Overdue, and Upcoming.
+- **Shipped:**
+  - Extended `src/workspacePreferences.ts` with validated `focusMinutes` (1–120) and `breakMinutes` (1–60) plus reactive `subscribeWorkspacePreferences`.
+  - Added Focus/Break duration inputs and `25/5`, `50/10`, `15/3` presets to `src/Settings.tsx`.
+  - Upgraded `src/FocusTimer.tsx` to react live to duration changes, show an accessible progress bar during active/paused sessions, and persist daily completed session count and total focus minutes in `localStorage`.
+  - Added test in `src/Workspace.test.tsx`.
+- **Verification:** `npx vitest run src/Workspace.test.tsx src/App.test.tsx` (32 passed) and `npm run build` (pass).
+- **Next ideas:** Iteration 5 polish & verification across all 4 shipped features (plus Playwright live browser smoke test & full test suite including Rust).

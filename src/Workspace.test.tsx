@@ -8,6 +8,7 @@ import { NerdRoom } from "./NerdRoom";
 import { Tasks } from "./Tasks";
 import { Whiteboard } from "./Whiteboard";
 import { today, type Task, type Txn } from "./db";
+import { saveWorkspacePreferences, workspaceDefaults } from "./workspacePreferences";
 
 const sql = vi.hoisted(() => ({ execute: vi.fn(), select: vi.fn() }));
 vi.mock("@tauri-apps/plugin-sql", () => ({ default: { load: async () => sql } }));
@@ -481,4 +482,27 @@ test("Nerd room Split view live-previews Markdown and Graph view navigates linke
   expect(screen.getByRole("img", { name: "Note knowledge graph" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Create linked note tensors" }));
   expect((screen.getByLabelText("Note title") as HTMLInputElement).value).toBe("tensors");
+});
+
+test("FocusTimer reacts to custom durations and logs completed focus sessions for today", () => {
+  vi.useFakeTimers();
+  try {
+    render(<FocusTimer />);
+    expect(screen.getByRole("timer", { name: "focus time left" }).textContent).toBe("25:00");
+
+    act(() => {
+      saveWorkspacePreferences({ ...workspaceDefaults, focusMinutes: 15, breakMinutes: 3 });
+    });
+    expect(screen.getByRole("timer", { name: "focus time left" }).textContent).toBe("15:00");
+
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(screen.getByRole("progressbar", { name: "Focus session progress" })).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(15 * 60_000 + 600);
+    });
+    expect(screen.getByRole("timer", { name: "break time left" }).textContent).toBe("03:00");
+    expect(screen.getByText("1 session · 15m today")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
 });

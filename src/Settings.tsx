@@ -10,7 +10,7 @@ import {
   type Appearance,
 } from "./appearance";
 import { readWorkspacePreferences, saveWorkspacePreferences, workspaceDefaults, type WorkspacePreferences } from "./workspacePreferences";
-import { card, ghost } from "./ui";
+import { card, field, ghost } from "./ui";
 
 const THEMES = [
   { value: "system", label: "System" },
@@ -137,6 +137,65 @@ export function Settings() {
             <input type="checkbox" className="ui-check" checked={preferences.timerSound}
               onChange={(e) => savePreferences({ ...preferences, timerSound: e.target.checked })} />
           </label>
+          <div className="setting-row">
+            <div>
+              <h3 className="section-title">Focus timer durations</h3>
+              <p className="section-subtitle">Minutes for each focus block and break.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-xs text-stone-500">
+                Focus
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  step={1}
+                  aria-label="Focus minutes"
+                  value={preferences.focusMinutes}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n) && n >= 1 && n <= 120) {
+                      savePreferences({ ...preferences, focusMinutes: Math.round(n) });
+                    }
+                  }}
+                  className={`${field} w-16`}
+                />
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-stone-500">
+                Break
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  step={1}
+                  aria-label="Break minutes"
+                  value={preferences.breakMinutes}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (Number.isFinite(n) && n >= 1 && n <= 60) {
+                      savePreferences({ ...preferences, breakMinutes: Math.round(n) });
+                    }
+                  }}
+                  className={`${field} w-16`}
+                />
+              </label>
+              {([
+                [25, 5],
+                [50, 10],
+                [15, 3],
+              ] as const).map(([f, b]) => (
+                <button
+                  key={`${f}/${b}`}
+                  type="button"
+                  className={ghost}
+                  aria-pressed={preferences.focusMinutes === f && preferences.breakMinutes === b}
+                  onClick={() => savePreferences({ ...preferences, focusMinutes: f, breakMinutes: b })}
+                >
+                  {f}/{b}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
         <div className={`${card} settings-card mt-4 p-5`}>
           <h3 className="section-title">Local data backup</h3>
