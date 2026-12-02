@@ -41,9 +41,15 @@ export function Settings() {
   const [backupStatus, setBackupStatus] = useState("");
   const [backupPath, setBackupPath] = useState("");
   const [preferences, setPreferences] = useState(readWorkspacePreferences);
+  const [focusDraft, setFocusDraft] = useState(() => String(preferences.focusMinutes));
+  const [breakDraft, setBreakDraft] = useState(() => String(preferences.breakMinutes));
   function savePreferences(next: WorkspacePreferences) {
     const saved = saveWorkspacePreferences(next);
-    if (saved) setPreferences(next);
+    if (saved) {
+      setPreferences(next);
+      setFocusDraft(String(next.focusMinutes));
+      setBreakDraft(String(next.breakMinutes));
+    }
     setSaveError(!saved);
     setStatus(saved ? "Preferences saved on this device." : "Could not save workspace preferences.");
     return saved;
@@ -151,13 +157,16 @@ export function Settings() {
                   max={120}
                   step={1}
                   aria-label="Focus minutes"
-                  value={preferences.focusMinutes}
+                  value={focusDraft}
                   onChange={(e) => {
-                    const n = Number(e.target.value);
-                    if (Number.isFinite(n) && n >= 1 && n <= 120) {
-                      savePreferences({ ...preferences, focusMinutes: Math.round(n) });
+                    const raw = e.target.value;
+                    setFocusDraft(raw);
+                    const n = Number(raw);
+                    if (raw.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 120) {
+                      savePreferences({ ...preferences, focusMinutes: n });
                     }
                   }}
+                  onBlur={() => setFocusDraft(String(preferences.focusMinutes))}
                   className={`${field} w-16`}
                 />
               </label>
@@ -169,13 +178,16 @@ export function Settings() {
                   max={60}
                   step={1}
                   aria-label="Break minutes"
-                  value={preferences.breakMinutes}
+                  value={breakDraft}
                   onChange={(e) => {
-                    const n = Number(e.target.value);
-                    if (Number.isFinite(n) && n >= 1 && n <= 60) {
-                      savePreferences({ ...preferences, breakMinutes: Math.round(n) });
+                    const raw = e.target.value;
+                    setBreakDraft(raw);
+                    const n = Number(raw);
+                    if (raw.trim() !== "" && Number.isInteger(n) && n >= 1 && n <= 60) {
+                      savePreferences({ ...preferences, breakMinutes: n });
                     }
                   }}
+                  onBlur={() => setBreakDraft(String(preferences.breakMinutes))}
                   className={`${field} w-16`}
                 />
               </label>

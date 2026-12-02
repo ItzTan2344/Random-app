@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { today } from "./db";
 import { readWorkspacePreferences, subscribeWorkspacePreferences } from "./workspacePreferences";
-import { ghost } from "./ui";
+import { ghost, useToday } from "./ui";
 
 type Mode = "focus" | "break";
 type DailyLog = { date: string; count: number; minutes: number };
@@ -77,7 +77,12 @@ export function FocusTimer() {
   const [leftMs, setLeftMs] = useState(() => readWorkspacePreferences().focusMinutes * 60_000);
   const [end, setEnd] = useState<number | null>(null); // timestamp while running
   const [sessionTotalMs, setSessionTotalMs] = useState(() => readWorkspacePreferences().focusMinutes * 60_000);
-  const [daily, setDaily] = useState<DailyLog>(() => readDailyLog());
+  const now = useToday();
+  const [daily, setDaily] = useState<DailyLog>(() => readDailyLog(now));
+
+  useEffect(() => {
+    setDaily(readDailyLog(now));
+  }, [now]);
 
   useEffect(() => {
     return subscribeWorkspacePreferences(() => {

@@ -378,7 +378,7 @@ export function Money() {
               (mx, m) => (m.income > mx ? m.income : m.expense > mx ? m.expense : mx),
               1n,
             );
-            const pct = (v: bigint) => (v === 0n ? 0 : Math.max(4, Math.round((Number(v) / Number(maxVal)) * 100)));
+            const pct = (v: bigint) => (v === 0n ? 0 : Math.max(4, Number((v * 100n) / maxVal)));
             return (
               <div className="grid grid-cols-6 gap-2 pt-1">
                 {trend.map((m) => {

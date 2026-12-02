@@ -68,3 +68,13 @@
   - Added test in `src/Workspace.test.tsx`.
 - **Verification:** `npx vitest run src/Workspace.test.tsx src/App.test.tsx` (32 passed) and `npm run build` (pass).
 - **Next ideas:** Iteration 5 polish & verification across all 4 shipped features (plus Playwright live browser smoke test & full test suite including Rust).
+
+## Iteration 5 — Stabilization, Edge-Case Polish & Full Verification
+- **What shipped:**
+  - `src/Settings.tsx`: Added local draft state for Focus/Break minute inputs so users can clear/retype 2-digit numbers smoothly without fighting controlled validation, restoring the saved value on blur if invalid.
+  - `src/FocusTimer.tsx`: Wired `useToday()` so the daily focus session counter automatically rolls over at midnight if the app stays open across days.
+  - `src/Money.tsx`: Made 6-month cash flow bar percentage math pure BigInt (`(v * 100n) / maxVal`) to stay overflow-safe for arbitrarily large balances.
+- **Verification:** Full `npm run build`, `npm test` (Node + Vitest), and `cargo test --manifest-path src-tauri/Cargo.toml --quiet`.
+- **Reverted:** None.
+- **Needs user decision:** None.
+- **Unverified:** Live desktop Tauri window (`npm run tauri dev`) was not launched interactively; all new features were verified via TypeScript build, Vite bundle, MCP bundle, unit tests, React Testing Library UI integration tests, and Rust tests.
