@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isValidIsoDate, localDate, readWorkspaceData, toggleTask, writeWorkspaceData, type Task } from "./db";
 import { card, check, field, ghost, useToday } from "./ui";
+import { SegmentedControl } from "./components/interior/segmented-control";
 
 import { readWorkspacePreferences } from "./workspacePreferences";
 
@@ -25,6 +26,7 @@ export function Calendar() {
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   );
   const [selected, setSelected] = useState(now);
+  const [view, setView] = useState("month");
   const [tasks, setTasks] = useState<Task[]>();
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState("");
@@ -97,7 +99,26 @@ export function Calendar() {
     else byDay.set(t.due, [t]);
   }
   const month = cursor.getMonth();
+  const week = view === "week";
+  const selectedDate = new Date(selected + "T00:00");
+  const weekOffset = (selectedDate.getDay() + 7 - firstDay) % 7;
+  const days = Array.from({ length: 7 }, (_, i) =>
+    new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate() - weekOffset + i));
+  const weekLabel = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const shiftWeek = (n: number) => {
+    const next = new Date(selectedDate);
+    next.setDate(next.getDate() + 7 * n);
+    return iso(next);
+  };
   const shift = (n: number) => {
+    if (week) {
+      const key = shiftWeek(n);
+      if (!isValidIsoDate(key)) return;
+      const d = new Date(key + "T00:00");
+      setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+      setSelected(key);
+      return;
+    }
     const next = new Date(cursor.getFullYear(), month + n, 1);
     if (!isValidIsoDate(iso(next))) return;
     setCursor(next);
@@ -108,25 +129,22 @@ export function Calendar() {
   return (
     <section className="grid gap-5 min-[1150px]:grid-cols-[minmax(0,1fr)_17rem]">
       <div className={`${card} calendar-panel min-w-0`}>
-        <div className="mb-5 flex items-center gap-2">
+        <div className="mb-5 flex flex-wrap items-center gap-2">
           <button
             onClick={() => shift(-1)}
-            disabled={cursor.getFullYear() === 1900 && month === 0}
-            aria-label="Previous month"
+            disabled={week ? !isValidIsoDate(shiftWeek(-1)) : cursor.getFullYear() === 1900 && month === 0}
+            aria-label={week ? "Previous week" : "Previous month"}
             className={`${ghost} month-step`}
           >
             ‹
           </button>
           <h2 className="calendar-month">
-            {cursor.toLocaleDateString(undefined, {
-              month: "long",
-              year: "numeric",
-            })}
+            {week ? `${weekLabel(days[0])} – ${weekLabel(days[6])}` : cursor.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
           </h2>
           <button
             onClick={() => shift(1)}
-            disabled={cursor.getFullYear() === 9999 && month === 11}
-            aria-label="Next month"
+            disabled={week ? !isValidIsoDate(shiftWeek(1)) : cursor.getFullYear() === 9999 && month === 11}
+            aria-label={week ? "Next week" : "Next month"}
             className={`${ghost} month-step`}
           >
             ›
@@ -141,7 +159,40 @@ export function Calendar() {
           >
             Today
           </button>
+          <SegmentedControl
+            label="Calendar view"
+            options={[{ value: "month", label: "Month" }, { value: "week", label: "Week" }]}
+            value={view}
+            onValueChange={setView}
+          />
         </div>
+        {week ? (
+          <ol className="divide-y divide-stone-200 dark:divide-white/15">
+            {days.filter((d) => isValidIsoDate(iso(d))).map((d) => {
+              const key = iso(d);
+              const items = byDay.get(key) ?? [];
+              return (
+                <li key={key} className="grid gap-1 py-2 sm:grid-cols-[9rem_minmax(0,1fr)]">
+                  <button
+                    className={`${ghost} justify-self-start aria-pressed:font-bold aria-pressed:underline`}
+                    aria-pressed={key === selected}
+                    aria-current={key === now ? "date" : undefined}
+                    onClick={() => {
+                      setSelected(key);
+                      setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+                    }}
+                  >
+                    {d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+                  </button>
+                  <ul className="space-y-1 break-words text-sm">
+                    {items.map((t) => <li key={t.id} className={t.done ? "muted line-through" : ""}>{t.title}</li>)}
+                    {tasks && !items.length && <li className="muted">No tasks</li>}
+                  </ul>
+                </li>
+              );
+            })}
+          </ol>
+        ) : <>
         <div className="grid grid-cols-7 gap-1 text-center text-xs text-stone-500">
           {WEEKDAYS.map((_, i) => (
             <div key={i}>{WEEKDAYS[(firstDay + i) % 7]}</div>
@@ -191,11 +242,12 @@ export function Calendar() {
             );
           })}
         </div>
+        </>}
       </div>
 
       <aside className={`${card} h-fit space-y-4 p-5`}>
         <h3 className="calendar-agenda-date">
-          {new Date(selected + "T00:00").toLocaleDateString(undefined, {
+          {selectedDate.toLocaleDateString(undefined, {
             weekday: "long",
             day: "numeric",
             month: "long",

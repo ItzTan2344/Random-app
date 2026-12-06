@@ -149,6 +149,28 @@ test("Money keeps a one-unit balance when individually valid entries exceed the 
   expect(await screen.findByText("Balance: 1")).toBeTruthy();
 });
 
+test("Calendar week includes every task across month boundaries and can open a day", async () => {
+  vi.setSystemTime(new Date(2026, 11, 31));
+  const task = { kind: "", done: 0, created_at: "", repeat: "" };
+  sql.select.mockResolvedValue([
+    ...["First", "Second", "Third"].map((title, id) => ({ ...task, id, title, due: "2027-01-01" })),
+    { ...task, id: 4, title: "Following week", due: "2027-01-07" },
+  ]);
+  try {
+    render(<Calendar />);
+    fireEvent.click(screen.getByRole("radio", { name: "Week" }));
+    expect(await screen.findByText("Third")).toBeTruthy();
+    expect(screen.queryByText("Following week")).toBeNull();
+    const friday = screen.getAllByRole("button").find((button) => button.textContent?.includes("Fri"))!;
+    fireEvent.click(friday);
+    expect(screen.getByRole("checkbox", { name: "Third" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+    expect(screen.getByText("Following week")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("Calendar opened during a Tasks save sees the new task", async () => {
   const insertion = deferred<object>();
   let rows: Task[] = [];
