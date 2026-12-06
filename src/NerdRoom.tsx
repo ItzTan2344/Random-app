@@ -35,6 +35,9 @@ export function NerdRoom({
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Loading notes…");
   const [query, setQuery] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState("");
+  const importInput = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<View>(() => { const v = recall("nerd_view") as View; return VIEWS.includes(v) ? v : "write"; });
   useEffect(() => remember("nerd_view", view), [view]);
   useEffect(() => { if (selected) remember("nerd_note", selected); }, [selected]);
@@ -106,6 +109,32 @@ export function NerdRoom({
   const targetTitle = note?.title.trim().toLowerCase() ?? "";
   const matchingNotes = notes.filter(n => `${n.title} ${n.body}`.toLowerCase().includes(query.toLowerCase()));
   const backlinks = note && targetTitle ? notes.filter(n => n.id !== note.id && outgoingNoteTitles(n).includes(targetTitle)) : [];
+  async function importMarkdown(input: HTMLInputElement) {
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    if (!ready || importing || !files.length) return;
+    setImporting(true);
+    setImportError("");
+    try {
+      if (files.some(file => !/\.(md|markdown)$/i.test(file.name))) {
+        throw new Error("Choose .md or .markdown files.");
+      }
+      const imported = await Promise.all(files.map(async file => ({
+        id: crypto.randomUUID(),
+        title: file.name.replace(/\.(md|markdown)$/i, "").trim() || "Untitled note",
+        body: await file.text(),
+      })));
+      if (!input.isConnected) return;
+      update([...notesRef.current, ...imported]);
+      setSelected(imported[0].id);
+      setView("write");
+      setQuery("");
+    } catch (e) {
+      setImportError(`Could not import notes: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setImporting(false);
+    }
+  }
   function exportMarkdown(n: Note) {
     const title = n.title.trim() || "Untitled note";
     const slug = title.replace(/[<>:"/\\|?*]+/g, "-").replace(/\s+/g, "-").slice(0, 64) || "note";
@@ -121,6 +150,11 @@ export function NerdRoom({
   return <section className={`nerd-room ${view === "sessions" ? "nerd-room-sessions" : ""}`}>
     <aside className="nerd-shelf">
       <div className="nerd-shelf-heading"><span>YOUR NOTES</span><button className={ghost} disabled={!ready} onClick={() => create()} aria-label="Create note">+ New</button></div>
+      <input ref={importInput} type="file" accept=".md,.markdown" multiple hidden aria-label="Markdown files" onChange={e => void importMarkdown(e.currentTarget)} />
+      <button type="button" className={`${ghost} self-start`} disabled={!ready || importing} onClick={() => importInput.current?.click()}>
+        {importing ? "Reading files…" : "Import Markdown"}
+      </button>
+      {importError && <p role="alert" className="text-sm text-red-600">{importError}</p>}
       <input className={field} value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a thought…" aria-label="Search notes" />
       <div className="nerd-note-list">{matchingNotes.map(n => <button key={n.id} className={`nerd-note-item ${n.id === selected ? "is-selected" : ""}`} onClick={() => { setSelected(n.id); if (view === "board" || view === "graph") setView("write"); }}><span>{n.title || "Untitled note"}</span><small>{n.body.replace(/[#*`>]/g, "").trim().slice(0, 65) || "A fresh page"}</small></button>)}{ready && notes.length > 0 && !matchingNotes.length && <p className="nerd-hint" role="status">No matching notes.</p>}{ready && !notes.length && <p className="nerd-hint">Start with one thing you're curious about.</p>}</div>
       <p className="nerd-shelf-footer">Connect a thought.<br />Follow it somewhere new.</p>

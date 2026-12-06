@@ -34,6 +34,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+test("Markdown import appends editable notes without replacing a matching title", async () => {
+  const original = { id: "original", title: "Same title", body: "Original body" };
+  sql.select.mockResolvedValue([{ value: JSON.stringify([original]) }]);
+  render(<NerdRoom />);
+  await screen.findByLabelText("Note Markdown");
+  const files = [
+    new File(["# Imported\n\n[[Other]]"], "Same title.md"),
+    new File(["Other body"], "Other.markdown"),
+  ];
+  fireEvent.change(screen.getByLabelText("Markdown files"), { target: { files } });
+  await waitFor(() => expect((screen.getByLabelText("Note Markdown") as HTMLTextAreaElement).value).toBe("# Imported\n\n[[Other]]"));
+  const write = sql.execute.mock.calls.find(([query]) => query.startsWith("INSERT INTO kv"));
+  expect(JSON.parse(write![1][1])).toEqual([
+    original,
+    { id: expect.any(String), title: "Same title", body: "# Imported\n\n[[Other]]" },
+    { id: expect.any(String), title: "Other", body: "Other body" },
+  ]);
+});
+
 test("a failed older note write cannot discard the latest draft or report it saved", async () => {
   const older = deferred<object>();
   const newer = deferred<object>();
