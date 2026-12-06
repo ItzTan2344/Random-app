@@ -20,6 +20,7 @@ const KINDS = [
 ];
 
 const fmt = (n: number | bigint) => n.toLocaleString(); // ponytail: no currency symbol; add Intl currency once one is picked
+const INSERT_TRANSACTION = "INSERT INTO transactions (amount, kind, category, note, date) VALUES ($1, $2, $3, $4, $5)";
 
 export function Money() {
   const [rows, setRows] = useState<{ month: string; txns: Txn[] }>();
@@ -42,12 +43,15 @@ export function Money() {
   const [only, setOnly] = useState(""); // category filter for the history list
   const [editing, setEditing] = useState<{
     id: number;
+    copy?: boolean;
     kind: Txn["kind"];
     amount: string;
     category: string;
     note: string;
     date: string;
   } | null>(null);
+  const [copyStatus, setCopyStatus] = useState("");
+  const [copySaving, setCopySaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const submittingEdit = useRef(false);
@@ -127,7 +131,7 @@ export function Money() {
     setSaving(true);
     try {
       const saved = await run(
-        "INSERT INTO transactions (amount, kind, category, note, date) VALUES ($1, $2, $3, $4, $5)",
+        INSERT_TRANSACTION,
         [n, kind, c, note.trim(), submittedDate],
       );
       if (saved) {
@@ -150,15 +154,20 @@ export function Money() {
       return;
     }
     submittingEdit.current = true;
+    if (editing.copy) setCopySaving(true);
     try {
       const target = editing;
-      const saved = await run(
-        "UPDATE transactions SET amount = $1, kind = $2, category = $3, note = $4, date = $5 WHERE id = $6",
-        [n, target.kind, c, target.note.trim(), target.date, target.id],
-      );
-      if (saved) setEditing((cur) => (cur === target ? null : cur));
+      const values = [n, target.kind, c, target.note.trim(), target.date];
+      const saved = target.copy
+        ? await run(INSERT_TRANSACTION, values)
+        : await run("UPDATE transactions SET amount = $1, kind = $2, category = $3, note = $4, date = $5 WHERE id = $6", [...values, target.id]);
+      if (saved) {
+        setEditing((cur) => (cur === target ? null : cur));
+        if (target.copy) setCopyStatus(`Copy saved for ${target.date}.`);
+      }
     } finally {
       submittingEdit.current = false;
+      if (editing.copy) setCopySaving(false);
     }
   }
 
@@ -463,6 +472,7 @@ export function Money() {
           </button>
         )}
       </div>
+      {copyStatus && <p role="status" className="muted text-sm">{copyStatus}</p>}
       <ul
         className={`${card} divide-y divide-stone-100 dark:divide-white/[0.06] ${txns.length ? "" : "hidden"}`}
       >
@@ -471,9 +481,9 @@ export function Money() {
             <li key={t.id} className="px-3.5 py-2.5">
               <form
                 onSubmit={saveEdit}
-                onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
-                className="flex flex-wrap items-center gap-2"
+                onKeyDown={(e) => e.key === "Escape" && !copySaving && setEditing(null)}
               >
+                <fieldset disabled={editing.copy && copySaving} className="flex flex-wrap items-center gap-2">
                 <select
                   value={editing.kind}
                   onChange={(e) => setEditing({ ...editing, kind: e.target.value as Txn["kind"] })}
@@ -513,12 +523,14 @@ export function Money() {
                   value={editing.date}
                   onChange={(e) => setEditing({ ...editing, date: e.target.value })}
                   aria-label="Edit date"
+                  autoFocus={editing.copy}
                   className={field}
                 />
-                <button className={primary}>Save</button>
+                <button className={primary}>{editing.copy ? (copySaving ? "Saving copy…" : "Save copy") : "Save"}</button>
                 <button type="button" className={ghost} onClick={() => setEditing(null)}>
                   Cancel
                 </button>
+                </fieldset>
               </form>
             </li>
           ) : (
@@ -556,6 +568,18 @@ export function Money() {
                 }
               >
                 Edit
+              </button>
+              <button
+                type="button"
+                className={ghost}
+                aria-label={`Duplicate ${t.category} ${t.date}`}
+                disabled={!!editing}
+                onClick={() => {
+                  setCopyStatus("");
+                  setEditing({ ...t, copy: true, amount: String(t.amount), date: today() });
+                }}
+              >
+                Duplicate
               </button>
               <HoldToConfirm
                 duration={700}

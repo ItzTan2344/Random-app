@@ -25,3 +25,15 @@ Nerd room exports individual notes but has no way to bring files back in. [Obsid
 Picked import to complement the existing export and cut out manual copying.
 
 Verified: build, all 74 tests, and Vite with two synthetic Markdown files. The regression test checks the existing note survives a same-title import. A timing-sensitive Settings test failed on the first full run and passed when rerun. Imported titles come from file names, and attachments are outside this import. Next: reduce repetitive Money entry.
+
+## 3. Duplicate Money transactions
+
+Money history offers edits and deletion. Re-entering a similar purchase means typing its details again. [YNAB's transaction guide](https://support.ynab.com/en_us/how-to-edit-and-delete-transactions-BJG4oS1s) includes duplication, and [a YNAB user request](https://www.reddit.com/r/ynab/comments/1sp29b9/small_feature_request_am_i_alone_in_this/) explains why today's date is a useful default.
+
+- Users can now duplicate a transaction as an editable draft dated today.
+- Users can now schedule automatically repeating transactions.
+- Users can now save category-and-amount presets for new entries.
+
+Picked duplication because it speeds up irregular purchases and lets the user review the amount and date before saving.
+
+Verified: build, all 75 tests, and Vite with an in-memory Money ledger. Confirmed Copy creates a row only on save and leaves the original and the separate entry draft intact. Baseline Settings test timed out under concurrent load and passed on a standalone rerun. Next: speed up capturing a whole task list.

@@ -113,6 +113,30 @@ test("Money discards a slow result from the previously selected month", async ()
   expect(screen.queryByText("Old month row")).toBeNull();
 });
 
+test("Money duplicates an older transaction only after the edited copy is saved", async () => {
+  vi.setSystemTime(new Date(2026, 0, 5));
+  const original: Txn = { id: 3, amount: 20, kind: "expense", category: "Meals", note: "Lunch", date: "2025-12-27" };
+  sql.select.mockImplementation(async (query: string, params: string[]) =>
+    query.includes("FROM transactions WHERE") && params[0] === "2025-12" ? [original] : []);
+  try {
+    render(<Money />);
+    const addAmount = screen.getByLabelText("Amount") as HTMLInputElement;
+    fireEvent.change(addAmount, { target: { value: "99" } });
+    fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Duplicate Meals 2025-12-27" }));
+    expect((screen.getByLabelText("Edit date") as HTMLInputElement).value).toBe("2026-01-05");
+    expect(sql.execute.mock.calls.some(([query]) => query.startsWith("INSERT INTO transactions"))).toBe(false);
+    fireEvent.change(screen.getByLabelText("Edit amount"), { target: { value: "25" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save copy" }));
+    expect(await screen.findByText("Copy saved for 2026-01-05.")).toBeTruthy();
+    expect(sql.execute).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO transactions"), [25, "expense", "Meals", "Lunch", "2026-01-05"]);
+    expect(sql.execute.mock.calls.some(([query]) => query.startsWith("UPDATE transactions"))).toBe(false);
+    expect(addAmount.value).toBe("99");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("Money ignores duplicate submissions while an insert is pending", async () => {
   const insertion = deferred<object>();
   const inserts = vi.fn(() => insertion.promise);
