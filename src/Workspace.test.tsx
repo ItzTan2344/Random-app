@@ -602,3 +602,29 @@ test("FocusTimer reacts to custom durations and logs completed focus sessions fo
     vi.useRealTimers();
   }
 });
+
+test("Review turns `front :: back` note lines into cards and saves the schedule", async () => {
+  const notes = [{ id: "n1", title: "Bio", body: "Mitochondria :: power plant\nRibosome :: makes proteins" }];
+  sql.select.mockImplementation(async (_q: string, params: string[]) =>
+    params?.[0] === "nerd_room_notes_v1" ? [{ value: JSON.stringify(notes) }] : []);
+  render(<NerdRoom />);
+  await screen.findByLabelText("Note Markdown");
+  fireEvent.click(screen.getByRole("button", { name: "Review" }));
+  expect(await screen.findByText("2 cards to review")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Start review" }));
+  expect(within(screen.getByLabelText("Flashcard")).getByText("Mitochondria")).toBeTruthy();
+  expect(screen.queryByText("power plant")).toBeNull();
+  fireEvent.keyDown(window, { key: " " });
+  expect(screen.getByText("power plant")).toBeTruthy();
+  fireEvent.keyDown(window, { key: "1" }); // Again: comes back at the end of the session
+  expect(within(screen.getByLabelText("Flashcard")).getByText("Ribosome")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show answer Space" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Good/ }));
+  expect(within(screen.getByLabelText("Flashcard")).getByText("Mitochondria")).toBeTruthy();
+  await waitFor(() => {
+    const writes = sql.execute.mock.calls.filter(([q, p]) => q.startsWith("INSERT INTO kv") && p[0] === "nerd_review_v1");
+    const saved = JSON.parse(writes[writes.length - 1][1][1]);
+    expect(saved["n1:Mitochondria"]).toMatchObject({ due: today(), reps: 0 });
+    expect(saved["n1:Ribosome"]).toMatchObject({ interval: 1, reps: 1 });
+  });
+});

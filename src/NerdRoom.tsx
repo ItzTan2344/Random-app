@@ -3,6 +3,7 @@ import { getKv, setKv } from "./db";
 import { Whiteboard } from "./Whiteboard";
 import { NotePreview } from "./NotePreview";
 import { NoteGraph } from "./NoteGraph";
+import { Review } from "./Review";
 import { outgoingNoteTitles } from "./noteLinks";
 import { StudySessions } from "./study/StudySessions";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
@@ -10,13 +11,14 @@ import { field, ghost, primary, recall, remember } from "./ui";
 
 type Note = { id: string; title: string; body: string };
 const KEY = "nerd_room_notes_v1";
-const VIEWS = ["write", "split", "preview", "graph", "board", "sessions"] as const;
+const VIEWS = ["write", "split", "preview", "graph", "review", "board", "sessions"] as const;
 type View = (typeof VIEWS)[number];
 const VIEW_LABELS: Record<View, string> = {
   write: "Write",
   split: "Split",
   preview: "Preview",
   graph: "Graph",
+  review: "Review",
   board: "Sketch board",
   sessions: "Study sessions",
 };
@@ -156,13 +158,13 @@ export function NerdRoom({
       </button>
       {importError && <p role="alert" className="text-sm text-red-600">{importError}</p>}
       <input className={field} value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a thought…" aria-label="Search notes" />
-      <div className="nerd-note-list">{matchingNotes.map(n => <button key={n.id} className={`nerd-note-item ${n.id === selected ? "is-selected" : ""}`} onClick={() => { setSelected(n.id); if (view === "board" || view === "graph") setView("write"); }}><span>{n.title || "Untitled note"}</span><small>{n.body.replace(/[#*`>]/g, "").trim().slice(0, 65) || "A fresh page"}</small></button>)}{ready && notes.length > 0 && !matchingNotes.length && <p className="nerd-hint" role="status">No matching notes.</p>}{ready && !notes.length && <p className="nerd-hint">Start with one thing you're curious about.</p>}</div>
+      <div className="nerd-note-list">{matchingNotes.map(n => <button key={n.id} className={`nerd-note-item ${n.id === selected ? "is-selected" : ""}`} onClick={() => { setSelected(n.id); if (view === "board" || view === "graph" || view === "review") setView("write"); }}><span>{n.title || "Untitled note"}</span><small>{n.body.replace(/[#*`>]/g, "").trim().slice(0, 65) || "A fresh page"}</small></button>)}{ready && notes.length > 0 && !matchingNotes.length && <p className="nerd-hint" role="status">No matching notes.</p>}{ready && !notes.length && <p className="nerd-hint">Start with one thing you're curious about.</p>}</div>
       <p className="nerd-shelf-footer">Connect a thought.<br />Follow it somewhere new.</p>
     </aside>
     <div className="nerd-desk">
       <header className="nerd-toolbar"><div className="nerd-view-switch" aria-label="Workspace view">{VIEWS.map(v => <button key={v} className={view === v ? primary : ghost} aria-pressed={view === v} onClick={() => setView(v)}>{VIEW_LABELS[v]}</button>)}</div>{view !== "sessions" && <span role="status" className="nerd-save-status">{status}</span>}</header>
       {error && view !== "sessions" && <p role="alert" className="px-5 py-2 text-sm text-red-600">{error}</p>}
-      {view === "sessions" ? <StudySessions /> : view === "board" ? <div className="nerd-board"><Whiteboard /></div> : view === "graph" ? <NoteGraph notes={notes} selectedId={selected} onSelectNote={(id) => { setSelected(id); setView("write"); }} onCreateNote={(title) => create(title)} /> : note ? <>
+      {view === "sessions" ? <StudySessions /> : view === "board" ? <div className="nerd-board"><Whiteboard /></div> : view === "review" ? <Review notes={notes} openNote={id => { setSelected(id); setView("write"); }} /> : view === "graph" ? <NoteGraph notes={notes} selectedId={selected} onSelectNote={(id) => { setSelected(id); setView("write"); }} onCreateNote={(title) => create(title)} /> : note ? <>
         <div className="nerd-page-heading"><span className="nerd-hint">NOTE / {String(notes.findIndex(n => n.id === note.id) + 1).padStart(2, "0")}</span><input aria-label="Note title" value={note.title} onChange={e => update(notes.map(n => n.id === note.id ? { ...n, title: e.target.value } : n))} placeholder="Untitled note" /></div>
         {view === "write" ? (
           <textarea className="nerd-editor" aria-label="Note Markdown" spellCheck value={note.body} onChange={e => update(notes.map(n => n.id === note.id ? { ...n, body: e.target.value } : n))} placeholder="What are you learning? Write in Markdown, link with [[note title]], or add a mermaid diagram." />

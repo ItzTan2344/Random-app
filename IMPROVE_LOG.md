@@ -146,3 +146,23 @@ Picked focus restoration for the polish pass. The 900 × 600 browser checks show
 Verified: final build, all 76 tests, and the four workflows in the Windows Tauri app using a separate app identifier and SQLite profile. One bulk save created three tasks, including the third task visible in Calendar's weekly agenda. The desktop file picker imported a Markdown note. Money returned focus to Duplicate on Escape and saved an edited copy separately. A full desktop process restart confirmed that the tasks, transactions, and note persisted. The preview at 900 × 600 showed no clipped controls in the four workspaces. Standalone test runs avoid the concurrent-build Settings timeout.
 
 No features were reverted and no decisions are pending. The Vite server remains running at http://localhost:1420/. The installer and Rust unit suite were outside this loop's verification.
+
+---
+
+# App improvement loop, run 2 (2026-12-06)
+
+`auto-improve` was fast-forwarded to `main` (`5fb4e1b`). Vite runs at http://localhost:1420/. Baseline: `npm run build` passes, `npm test` passes (10 Node + 66 Vitest). Browser checks fake the Tauri SQL bridge with an in-memory `window.__TAURI_INTERNALS__` injected after page load, so nothing touches real data.
+
+## 1. Flashcards and spaced review from notes
+
+Nerd room is meant for learning, but notes are only read back by hand. The [Obsidian Spaced Repetition plugin](https://github.com/st3v3nmw/obsidian-spaced-repetition) and [Retain](https://community.obsidian.md/plugins/retain) both turn `Question :: Answer` lines inside ordinary notes into scheduled cards, which keeps cards next to the material.
+
+- Users can now review `front :: back` lines from any note as spaced-repetition flashcards.
+- Users can now bulk-move overdue tasks to today.
+- Users can now drag tasks between Calendar days.
+
+Picked flashcards: it's the biggest step for the study side and builds on existing notes. Nothing new has to be typed anywhere else.
+
+Shipped: `src/flashcards.ts` (card extraction that skips code fences and `std::x` style paths, simplified SM-2 with Again/Hard/Good/Easy), the `src/Review.tsx` view (Space to reveal, 1–4 to grade, missed cards come back in the same session, rendered with the note Markdown/KaTeX preview), and a Review tab in Nerd room. Progress is stored as a new kv key `nerd_review_v1`, with no schema change. Card identity is note id + front text, so editing a question resets that card.
+
+Verified: build, 70 Vitest + 10 Node tests (new unit + integration tests), and Vite with a fake bridge. Three cards were found (fence excluded), the KaTeX answer rendered, grading saved the expected schedule and the session ended with "All caught up". Next: task triage for overdue work.
