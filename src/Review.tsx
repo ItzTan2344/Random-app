@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getKv, setKv } from "./db";
+import { dueLabel, getKv, setKv } from "./db";
 import { NotePreview } from "./NotePreview";
 import { dueCards, extractCards, intervalLabel, parseReviewState, rate, type Rating, type ReviewState } from "./flashcards";
 import { ghost, primary, useToday } from "./ui";
@@ -35,6 +35,7 @@ export function Review({ notes, openNote }: { notes: { id: string; title: string
 
   const due = state ? dueCards(cards, state, today) : [];
   const fresh = due.filter(c => !state?.[c.key]).length;
+  const nextDue = state && cards.map(c => state[c.key]?.due).filter((d): d is string => !!d && d > today).sort()[0];
   const current = queue?.map(k => byKey.get(k)).find(Boolean);
 
   function start() {
@@ -60,8 +61,10 @@ export function Review({ notes, openNote }: { notes: { id: string; title: string
   useEffect(() => {
     if (!current) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.altKey || e.metaKey || (e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
-      if (!revealed && (e.key === " " || e.key === "Enter")) { e.preventDefault(); setRevealed(true); }
+      const target = e.target as HTMLElement;
+      if (e.ctrlKey || e.altKey || e.metaKey || target.closest?.("input, textarea, select, [contenteditable]")) return;
+      // A focused button keeps its own Space/Enter behaviour.
+      if (!revealed && (e.key === " " || e.key === "Enter") && !target.closest?.("button, a")) { e.preventDefault(); setRevealed(true); }
       else if (revealed && /^[1-4]$/.test(e.key)) { e.preventDefault(); grade(RATINGS[Number(e.key) - 1].value); }
     };
     window.addEventListener("keydown", onKey);
@@ -98,7 +101,7 @@ export function Review({ notes, openNote }: { notes: { id: string; title: string
     <h2>{due.length ? `${due.length} ${due.length === 1 ? "card" : "cards"} to review` : cards.length ? "All caught up." : "No flashcards yet."}</h2>
     <p className="nerd-hint">
       {cards.length
-        ? `${cards.length} cards across your notes · ${fresh} new`
+        ? `${cards.length} cards across your notes · ${fresh} new${!due.length && nextDue ? ` · next review ${dueLabel(nextDue, today)}` : ""}`
         : "Write a line like  Mitochondria :: the cell's power plant  in any note. Each one becomes a card, and reviews space out as you remember it."}
     </p>
     {due.length > 0 && <button className={`${primary} self-start`} onClick={start}>Start review</button>}

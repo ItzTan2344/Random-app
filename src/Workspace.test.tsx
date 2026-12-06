@@ -710,3 +710,17 @@ test("Money repeats a transaction monthly and posts it into a later month once",
   expect(saved).toHaveLength(1);
   expect(saved[0].posted).toEqual(["2027-01", "2027-02"]);
 });
+
+test("Review leaves Enter on a focused button to that button", async () => {
+  const notes = [{ id: "n1", title: "Bio", body: "Cell :: unit of life" }];
+  sql.select.mockImplementation(async (_q: string, params: string[]) =>
+    params?.[0] === "nerd_room_notes_v1" ? [{ value: JSON.stringify(notes) }] : []);
+  render(<NerdRoom />);
+  await screen.findByLabelText("Note Markdown");
+  fireEvent.click(screen.getByRole("button", { name: "Review" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+  fireEvent.keyDown(screen.getByRole("button", { name: "End review" }), { key: "Enter" });
+  expect(screen.queryByText("unit of life")).toBeNull();
+  fireEvent.keyDown(document.body, { key: "Enter" });
+  expect(screen.getByText("unit of life")).toBeTruthy();
+});

@@ -208,3 +208,19 @@ Picked recurring entries because they remove the most repetitive Money input, an
 Shipped: `src/recurring.ts` (templates stored as kv `money_recurring_v1`, with serialized read-modify-write, month-end clamping such as 31st → Feb 28/29, and per-month posted tracking) and `src/RecurringBills.tsx`. The panel appears for any month on or after a template's start and lists each entry with Post or "Posted", plus "Post all N" and Stop. Posting several entries is one multi-row `INSERT`. Stop removes the template only, never past transactions. Adding the same entry twice is ignored. There is no schema change.
 
 Verified: build, 74 Vitest + 10 Node tests (new unit test for clamping/pending, integration test for repeat → next month → post once), and Vite with a fake ledger: two November entries were repeated, "Post all 2" created Dec 30 and Dec 3 rows, and totals updated. An existing budget test mocked every kv key as `"1e309"`, so it now scopes that fixture to `money_budget`. The assertions are unchanged. Known limit: if the kv write fails right after the insert, the panel says so and asks the user to check history, because the entry stays unmarked.
+
+## 5. Polish and verification pass
+
+Re-used each new feature at the 900 × 600 minimum window size and by keyboard. The WCAG 2.2 note on [dragging movements](https://www.w3.org/WAI/WCAG22/Understanding/dragging-movements.html) confirmed Calendar needs a non-drag path. The existing → button and Tasks Edit cover it.
+
+- Users can now press Enter on Review's focused buttons without accidentally revealing the answer.
+- Users can now see when their next flashcard review is due once they're caught up.
+- Users can now drag tasks from Tasks onto Calendar (not done: different views).
+
+Fixed: Review's global Space/Enter shortcut also fired on a focused button, so Enter on "End review" revealed the answer instead. Shortcuts now skip buttons and links, and the digit keys still work. Added "next review Tomorrow/…" to the caught-up state.
+
+Checked at 900 × 600: no horizontal overflow in Tasks, Calendar, Money or Nerd room. The 7-tab Nerd room toolbar fits with two-line labels for the longer names, as before this run. Each Money history row keeps all five controls on one line.
+
+Verified: final `npm run build`, 75 Vitest + 10 Node tests (new regression test for the button-focus fix).
+
+**Run summary:** shipped spaced-repetition flashcards, overdue triage with Undo, Calendar drag-to-reschedule, and recurring Money entries. Nothing was reverted and nothing needs a decision. New kv keys `nerd_review_v1` and `money_recurring_v1`. No table/schema changes, no new dependencies. Not verified: the Tauri desktop window (all browser checks used a fake SQL bridge), `cargo test` (Rust untouched), and the installer. Next ideas: per-category budgets, a Today/Upcoming smart filter in Tasks, and cloze (`{{c1::…}}`) flashcards.
