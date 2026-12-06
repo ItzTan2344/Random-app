@@ -166,3 +166,17 @@ Picked flashcards: it's the biggest step for the study side and builds on existi
 Shipped: `src/flashcards.ts` (card extraction that skips code fences and `std::x` style paths, simplified SM-2 with Again/Hard/Good/Easy), the `src/Review.tsx` view (Space to reveal, 1–4 to grade, missed cards come back in the same session, rendered with the note Markdown/KaTeX preview), and a Review tab in Nerd room. Progress is stored as a new kv key `nerd_review_v1`, with no schema change. Card identity is note id + front text, so editing a question resets that card.
 
 Verified: build, 70 Vitest + 10 Node tests (new unit + integration tests), and Vite with a fake bridge. Three cards were found (fence excluded), the KaTeX answer rendered, grading saved the expected schedule and the session ended with "All caught up". Next: task triage for overdue work.
+
+## 2. Overdue triage in Tasks
+
+Overdue tasks only showed a red date and a count in the sidebar. Rescheduling them meant opening Edit on each one. Todoist's [Today view help](https://www.todoist.com/help/articles/plan-your-day-with-the-today-view-UVUXaiSs) offers bulk reschedule for overdue work. A [Remember The Milk idea thread](https://www.rememberthemilk.com/forums/ideas/12803/) asks for the same thing, and a ClickUp request points out that people sometimes want to pull only *some* overdue tasks forward.
+
+- Users can now move every overdue task to today in one click, or pull single ones forward, with Undo.
+- Users can now see a "Today / Upcoming" smart filter in Tasks.
+- Users can now drag tasks between Calendar days.
+
+Picked triage because it removes a repeated multi-click chore and covers both the "all" and "some" cases.
+
+Shipped: a red "N overdue · Move all to today" strip above the open list (respects the current list filter), a per-row "Do today" button on overdue rows, and an Undo that restores original dates. Undo skips any task whose date changed after the move. It is one `UPDATE` per action, with no schema change.
+
+Verified: build, 71 Vitest + 10 Node tests (new test covers bulk move, Undo skipping an edited row, and single-row move), and Vite with four fake tasks. Two moved, Undo restored both dates. The first label "Today" looked identical to the due-date label, so it was renamed "Do today". Next: Money recurring bills or Calendar rescheduling.

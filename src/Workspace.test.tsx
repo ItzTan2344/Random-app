@@ -628,3 +628,37 @@ test("Review turns `front :: back` note lines into cards and saves the schedule"
     expect(saved["n1:Ribosome"]).toMatchObject({ interval: 1, reps: 1 });
   });
 });
+
+test("overdue tasks move to today in one step, and Undo skips tasks edited since", async () => {
+  const now = today();
+  const rows: Task[] = [
+    { id: 1, title: "Old report", kind: "", due: "2000-01-01", done: 0, created_at: "", repeat: "" },
+    { id: 2, title: "Old call", kind: "", due: "2000-01-02", done: 0, created_at: "", repeat: "" },
+    { id: 3, title: "Fresh", kind: "", due: "9999-01-01", done: 0, created_at: "", repeat: "" },
+  ];
+  sql.select.mockImplementation(async (query: string) => (query.includes("FROM tasks") ? rows.map(r => ({ ...r })) : []));
+  sql.execute.mockImplementation(async (query: string, params: unknown[]) => {
+    if (query.startsWith("UPDATE tasks SET due = $1 WHERE done = 0")) {
+      for (const r of rows) if (params.slice(1).includes(r.id) && !r.done) r.due = params[0] as string;
+    } else if (query.startsWith("UPDATE tasks SET due = CASE")) {
+      for (let i = 1; i < params.length; i += 2) {
+        const r = rows.find(x => x.id === params[i]);
+        if (r && r.due === params[0]) r.due = params[i + 1] as string;
+      }
+    }
+    return {};
+  });
+  render(<Tasks />);
+  const strip = await screen.findByRole("region", { name: "Overdue tasks" });
+  expect(within(strip).getByText("2 overdue")).toBeTruthy();
+  fireEvent.click(within(strip).getByRole("button", { name: "Move all to today" }));
+  await screen.findByText("Moved 2 tasks to today.");
+  expect(rows.map(r => r.due)).toEqual([now, now, "9999-01-01"]);
+  expect(screen.queryByRole("region", { name: "Overdue tasks" })).toBeNull();
+  rows[1].due = "9999-02-02"; // edited elsewhere before Undo
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(rows.map(r => r.due)).toEqual(["2000-01-01", "9999-02-02", "9999-01-01"]));
+  fireEvent.click(await screen.findByRole("button", { name: "Move Old report to today" }));
+  await screen.findByText("Moved 1 task to today.");
+  expect(rows[0].due).toBe(now);
+});

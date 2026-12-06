@@ -41,6 +41,7 @@ export function Tasks({
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Task | null>(null); // draft of the row being edited
   const [saving, setSaving] = useState(false);
+  const [moved, setMoved] = useState<{ id: number; due: string }[] | null>(null); // last "move to today", for Undo
   const submitting = useRef(false);
   const submittingEdit = useRef(false);
   const focusedRow = useRef<HTMLInputElement>(null);
@@ -177,6 +178,23 @@ export function Tasks({
   const openShown = shown.filter((t) => !t.done);
   const doneShown = shown.filter((t) => t.done);
   const now = useToday();
+  const overdueShown = openShown.filter((t) => t.due && t.due < now);
+
+  async function moveToToday(list: Task[]) {
+    const date = today();
+    const prev = list.filter(t => t.due && t.due < date).map(t => ({ id: t.id, due: t.due! }));
+    if (!prev.length) return;
+    const ids = prev.map((_, i) => `$${i + 2}`).join(", ");
+    if (await run(`UPDATE tasks SET due = $1 WHERE done = 0 AND id IN (${ids})`, [date, ...prev.map(t => t.id)])) setMoved(prev);
+  }
+
+  async function undoMove() {
+    if (!moved) return;
+    // Only rows still on the date they were moved to; anything edited since is left alone.
+    const cases = moved.map((_, i) => `WHEN $${i * 2 + 2} THEN $${i * 2 + 3}`).join(" ");
+    const ids = moved.map((_, i) => `$${i * 2 + 2}`).join(", ");
+    if (await run(`UPDATE tasks SET due = CASE id ${cases} END WHERE due = $1 AND id IN (${ids})`, [today(), ...moved.flatMap(t => [t.id, t.due])])) setMoved(null);
+  }
 
   async function saveEdit(e: FormEvent) {
     e.preventDefault();
@@ -281,6 +299,11 @@ export function Tasks({
           >
             {dueLabel(t.due, now)}
           </span>
+        )}
+        {!t.done && t.due && t.due < now && (
+          <button className={ghost} onClick={() => void moveToToday([t])} aria-label={`Move ${t.title} to today`}>
+            Do today
+          </button>
         )}
         <button
           className={ghost}
@@ -440,6 +463,18 @@ export function Tasks({
           </p>
         )}
 
+        {overdueShown.length > 0 && (
+          <div className="overdue-strip" role="region" aria-label="Overdue tasks">
+            <span>{overdueShown.length} overdue</span>
+            <button className={primary} onClick={() => void moveToToday(overdueShown)}>Move all to today</button>
+          </div>
+        )}
+        {moved && (
+          <p role="status" className="task-count flex items-center gap-2 px-1">
+            Moved {moved.length} {moved.length === 1 ? "task" : "tasks"} to today.
+            <button className={ghost} onClick={() => void undoMove()}>Undo</button>
+          </p>
+        )}
         {openShown.length > 0 && (
           <ul className={`${card} divide-y divide-stone-100 dark:divide-white/[0.06]`}>
             {openShown.map(row)}
