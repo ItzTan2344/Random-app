@@ -408,8 +408,8 @@ test("Tasks list named 'all' stays isolated from All filter and Clear completed,
 });
 
 test("Money rejects invalid/Infinity budgets without NaN progressbar", async () => {
-  sql.select.mockImplementation(async (query: string) =>
-    query.includes("FROM kv") ? [{ value: "1e309" }] : []);
+  sql.select.mockImplementation(async (query: string, params?: string[]) =>
+    query.includes("FROM kv") && params?.[0] === "money_budget" ? [{ value: "1e309" }] : []);
   render(<Money />);
   await waitFor(() => expect(sql.select).toHaveBeenCalledWith(expect.stringContaining("FROM kv"), ["money_budget"]));
   expect(screen.queryByRole("progressbar")).toBeNull();
@@ -682,4 +682,31 @@ test("Calendar reschedules a task dragged onto another day", async () => {
   fireEvent.drop(target, { dataTransfer });
   await waitFor(() => expect(sql.execute).toHaveBeenCalledWith(expect.stringContaining("UPDATE tasks SET due"), [key(12), 7]));
   expect(target.hasAttribute("data-drop")).toBe(false);
+});
+
+test("Money repeats a transaction monthly and posts it into a later month once", async () => {
+  const kv = new Map<string, string>();
+  const txn: Txn = { id: 5, amount: 900, kind: "expense", category: "Rent", note: "flat", date: "2027-01-31" };
+  sql.select.mockImplementation(async (query: string, params: string[]) => {
+    if (query.includes("FROM kv")) return kv.has(params[0]) ? [{ value: kv.get(params[0]) }] : [];
+    if (query.startsWith("SELECT * FROM transactions")) return params[0] === "2027-01" ? [txn] : [];
+    return [];
+  });
+  sql.execute.mockImplementation(async (query: string, params: string[]) => {
+    if (query.startsWith("INSERT INTO kv")) kv.set(params[0], params[1]);
+    return {};
+  });
+  render(<Money />);
+  fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2027-01" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Repeat Rent monthly" }));
+  const panel = await screen.findByLabelText("Recurring");
+  expect(within(panel).getByText("Posted")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Repeat Rent monthly" })); // same entry is not added twice
+  fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Post Rent for 2027-02" }));
+  await waitFor(() => expect(sql.execute).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO transactions"), [900, "expense", "Rent", "flat", "2027-02-28"]));
+  await waitFor(() => expect(within(screen.getByLabelText("Recurring")).getByText("Posted")).toBeTruthy());
+  const saved = JSON.parse(kv.get("money_recurring_v1")!);
+  expect(saved).toHaveLength(1);
+  expect(saved[0].posted).toEqual(["2027-01", "2027-02"]);
 });

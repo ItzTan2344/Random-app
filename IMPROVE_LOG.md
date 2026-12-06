@@ -194,3 +194,17 @@ Picked drag-to-reschedule as the most natural planning gesture in a calendar.
 Shipped: native HTML drag-and-drop in `src/Calendar.tsx`. Tasks in month cells, the week list and the day agenda (which includes the "+N more" ones) are drag sources. Every month cell and week row is a drop target with a dashed accent highlight. A drop runs the same `UPDATE … repeat_day = NULL` the → button already used and selects the destination day. The → button stays as the keyboard path. No new dependency.
 
 Verified: build, 72 Vitest + 10 Node tests (new drag/drop test checks the highlight and the update), and a real pointer drag in the Vite preview moved "Plan trip" Dec 20 → Dec 23. The first version put a `title` on draggable rows, which replaced the agenda item's accessible name, so it was removed. Not checked: drag inside the WebView2 desktop window (same Chromium engine).
+
+## 4. Recurring Money entries
+
+Rent, salary and subscriptions had to be retyped (or duplicated) every month. Recurring transactions were logged as a candidate last run. YNAB's [scheduled transactions](https://support.ynab.com/en_us/scheduled-transactions-a-guide-BygQnGJbs) and Actual Budget's [schedules](https://actualbudget.org/docs/schedules/) both make users confirm a scheduled entry before it counts, so nothing posts on its own.
+
+- Users can now mark any transaction "Repeat monthly" and post it into later months with one click.
+- Users can now set budgets per category.
+- Users can now see a Today/Upcoming smart filter in Tasks.
+
+Picked recurring entries because they remove the most repetitive Money input, and confirm-to-post keeps the ledger honest.
+
+Shipped: `src/recurring.ts` (templates stored as kv `money_recurring_v1`, with serialized read-modify-write, month-end clamping such as 31st → Feb 28/29, and per-month posted tracking) and `src/RecurringBills.tsx`. The panel appears for any month on or after a template's start and lists each entry with Post or "Posted", plus "Post all N" and Stop. Posting several entries is one multi-row `INSERT`. Stop removes the template only, never past transactions. Adding the same entry twice is ignored. There is no schema change.
+
+Verified: build, 74 Vitest + 10 Node tests (new unit test for clamping/pending, integration test for repeat → next month → post once), and Vite with a fake ledger: two November entries were repeated, "Post all 2" created Dec 30 and Dec 3 rows, and totals updated. An existing budget test mocked every kv key as `"1e309"`, so it now scopes that fixture to `money_budget`. The assertions are unchanged. Known limit: if the kv write fails right after the insert, the panel says so and asks the user to check history, because the entry stays unmarked.

@@ -7,6 +7,8 @@ import { ValueFlash } from "./components/interior/value-flash";
 import { ProgressBar } from "./components/interior/progress-bar";
 import { card, chip, field, ghost, primary, useToday } from "./ui";
 import { Icon } from "./components/Icon";
+import { RecurringBills } from "./RecurringBills";
+import { mutateRecurring, recurringFromTxn, sameRecurring } from "./recurring";
 
 const isValidMonth = (v: string) => {
   if (!/^\d{4}-\d{2}$/.test(v)) return false;
@@ -52,6 +54,7 @@ export function Money() {
   } | null>(null);
   const [copyStatus, setCopyStatus] = useState("");
   const [copySaving, setCopySaving] = useState(false);
+  const [recurringVersion, setRecurringVersion] = useState(0);
   const restoreCopyFocus = useRef<number | null>(null);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
@@ -442,6 +445,12 @@ export function Money() {
         </div>
       )}
 
+      <RecurringBills
+        month={month}
+        version={recurringVersion}
+        onPosted={() => void reload().catch((e) => setError(`Saved, but could not refresh. Reopen this view: ${e}`))}
+      />
+
       {top.length > 0 && (
         <div className={`${card} space-y-4 p-5`}>
           <h2 className="section-title">Where it goes</h2>
@@ -600,6 +609,21 @@ export function Money() {
                 }}
               >
                 Duplicate
+              </button>
+              <button
+                type="button"
+                className={ghost}
+                aria-label={`Repeat ${t.category} monthly`}
+                disabled={!!editing}
+                onClick={() => {
+                  const r = recurringFromTxn(t);
+                  mutateRecurring((l) => (l.some((x) => sameRecurring(x, r)) ? l : [...l, r])).then(
+                    () => setRecurringVersion((v) => v + 1),
+                    (e) => setError(`Could not save recurring entry: ${e}`),
+                  );
+                }}
+              >
+                Repeat monthly
               </button>
               <HoldToConfirm
                 duration={700}
