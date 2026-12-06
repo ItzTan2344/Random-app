@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { getKv, isValidIsoDate, readWorkspaceData, setKv, today, writeWorkspaceData, type Txn } from "./db";
 import { buildCashFlowSeries, recentMonths, transactionsToCsv, type MonthSummary, type TrendRow } from "./moneyUtils";
 import { SegmentedControl } from "./components/interior/segmented-control";
@@ -52,6 +52,7 @@ export function Money() {
   } | null>(null);
   const [copyStatus, setCopyStatus] = useState("");
   const [copySaving, setCopySaving] = useState(false);
+  const restoreCopyFocus = useRef<number | null>(null);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const submittingEdit = useRef(false);
@@ -59,6 +60,13 @@ export function Money() {
   const budgetSaveVersion = useRef(0);
   const monthLoaded = rows?.month === month;
   const txns = monthLoaded ? rows.txns : [];
+
+  useLayoutEffect(() => {
+    if (editing || restoreCopyFocus.current === null) return;
+    const id = restoreCopyFocus.current;
+    restoreCopyFocus.current = null;
+    document.getElementById(`duplicate-transaction-${id}`)?.focus();
+  }, [editing]);
 
   async function reload() {
     const forMonth = selectedMonth.current;
@@ -147,6 +155,7 @@ export function Money() {
   async function saveEdit(e: FormEvent) {
     e.preventDefault();
     if (!editing || submittingEdit.current) return;
+    const form = e.currentTarget;
     const n = Number(editing.amount);
     const c = editing.category.trim();
     if (!Number.isSafeInteger(n) || !(n > 0) || !c || !isValidIsoDate(editing.date)) {
@@ -162,6 +171,9 @@ export function Money() {
         ? await run(INSERT_TRANSACTION, values)
         : await run("UPDATE transactions SET amount = $1, kind = $2, category = $3, note = $4, date = $5 WHERE id = $6", [...values, target.id]);
       if (saved) {
+        if (target.copy && form.isConnected && (form.contains(document.activeElement) || document.activeElement === document.body)) {
+          restoreCopyFocus.current = target.id;
+        }
         setEditing((cur) => (cur === target ? null : cur));
         if (target.copy) setCopyStatus(`Copy saved for ${target.date}.`);
       }
@@ -169,6 +181,12 @@ export function Money() {
       submittingEdit.current = false;
       if (editing.copy) setCopySaving(false);
     }
+  }
+
+  function cancelEdit() {
+    if (copySaving) return;
+    if (editing?.copy) restoreCopyFocus.current = editing.id;
+    setEditing(null);
   }
 
   function exportCsv() {
@@ -481,55 +499,56 @@ export function Money() {
             <li key={t.id} className="px-3.5 py-2.5">
               <form
                 onSubmit={saveEdit}
-                onKeyDown={(e) => e.key === "Escape" && !copySaving && setEditing(null)}
+                onKeyDown={(e) => e.key === "Escape" && cancelEdit()}
+                aria-label={editing.copy ? "Transaction copy" : undefined}
               >
                 <fieldset disabled={editing.copy && copySaving} className="flex flex-wrap items-center gap-2">
-                <select
-                  value={editing.kind}
-                  onChange={(e) => setEditing({ ...editing, kind: e.target.value as Txn["kind"] })}
-                  aria-label="Edit kind"
-                  className={field}
-                >
-                  <option value="expense">Expense</option>
-                  <option value="income">Income</option>
-                </select>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={editing.amount}
-                  onChange={(e) => setEditing({ ...editing, amount: e.target.value })}
-                  aria-label="Edit amount"
-                  className={`${field} w-28`}
-                />
-                <input
-                  value={editing.category}
-                  onChange={(e) => setEditing({ ...editing, category: e.target.value })}
-                  aria-label="Edit category"
-                  list="categories"
-                  className={`${field} w-32`}
-                />
-                <input
-                  value={editing.note}
-                  onChange={(e) => setEditing({ ...editing, note: e.target.value })}
-                  placeholder="Note"
-                  aria-label="Edit note"
-                  className={`${field} min-w-32 flex-1`}
-                />
-                <input
-                  type="date"
-                  min="1900-01-01"
-                  max="9999-12-31"
-                  value={editing.date}
-                  onChange={(e) => setEditing({ ...editing, date: e.target.value })}
-                  aria-label="Edit date"
-                  autoFocus={editing.copy}
-                  className={field}
-                />
-                <button className={primary}>{editing.copy ? (copySaving ? "Saving copy…" : "Save copy") : "Save"}</button>
-                <button type="button" className={ghost} onClick={() => setEditing(null)}>
-                  Cancel
-                </button>
+                  <select
+                    value={editing.kind}
+                    onChange={(e) => setEditing({ ...editing, kind: e.target.value as Txn["kind"] })}
+                    aria-label="Edit kind"
+                    className={field}
+                  >
+                    <option value="expense">Expense</option>
+                    <option value="income">Income</option>
+                  </select>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={editing.amount}
+                    onChange={(e) => setEditing({ ...editing, amount: e.target.value })}
+                    aria-label="Edit amount"
+                    className={`${field} w-28`}
+                  />
+                  <input
+                    value={editing.category}
+                    onChange={(e) => setEditing({ ...editing, category: e.target.value })}
+                    aria-label="Edit category"
+                    list="categories"
+                    className={`${field} w-32`}
+                  />
+                  <input
+                    value={editing.note}
+                    onChange={(e) => setEditing({ ...editing, note: e.target.value })}
+                    placeholder="Note"
+                    aria-label="Edit note"
+                    className={`${field} min-w-32 flex-1`}
+                  />
+                  <input
+                    type="date"
+                    min="1900-01-01"
+                    max="9999-12-31"
+                    value={editing.date}
+                    onChange={(e) => setEditing({ ...editing, date: e.target.value })}
+                    aria-label="Edit date"
+                    autoFocus={editing.copy}
+                    className={field}
+                  />
+                  <button className={primary}>{editing.copy ? (copySaving ? "Saving copy…" : "Save copy") : "Save"}</button>
+                  <button type="button" className={ghost} onClick={cancelEdit}>
+                    Cancel
+                  </button>
                 </fieldset>
               </form>
             </li>
@@ -571,6 +590,7 @@ export function Money() {
               </button>
               <button
                 type="button"
+                id={`duplicate-transaction-${t.id}`}
                 className={ghost}
                 aria-label={`Duplicate ${t.category} ${t.date}`}
                 disabled={!!editing}

@@ -132,6 +132,11 @@ test("Money duplicates an older transaction only after the edited copy is saved"
     expect(sql.execute).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO transactions"), [25, "expense", "Meals", "Lunch", "2026-01-05"]);
     expect(sql.execute.mock.calls.some(([query]) => query.startsWith("UPDATE transactions"))).toBe(false);
     expect(addAmount.value).toBe("99");
+    const duplicate = screen.getByRole("button", { name: "Duplicate Meals 2025-12-27" });
+    expect(document.activeElement).toBe(duplicate);
+    fireEvent.click(duplicate);
+    fireEvent.keyDown(screen.getByLabelText("Edit date"), { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Duplicate Meals 2025-12-27" }));
   } finally {
     vi.useRealTimers();
   }

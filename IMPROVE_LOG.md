@@ -49,3 +49,17 @@ Tasks currently accepts one title per submission, so a checklist needs multiple 
 Picked batch capture because it removes repeated entry and can save the entire batch atomically.
 
 Verified: build, all 76 tests, and Vite with two pasted tasks. The test verifies all rows use one insert and that a failed save leaves the text available for retry. Smart parsing is opt-in. Next: check the four new workflows at the app's minimum window width and under keyboard use.
+
+## 5. Keyboard and minimum-window verification
+
+At 900 × 600, the new controls fit, but cancelling a Money copy dropped keyboard focus onto the page body. The Settings integration test also timed out twice when the production build ran concurrently. The [W3C focus placement draft](https://www.w3.org/TR/2026/WD-wcag-3.0-20260910/) describes returning focus to the original control after dismissal.
+
+- Users can now continue from Duplicate after saving or cancelling with the keyboard.
+- Users can now see the Money copy action stay visible at the minimum window width.
+- Users can now retry the four workflows after restarting the desktop app with saved data.
+
+Picked focus restoration for the polish pass. The 900 × 600 browser checks showed no clipped controls, and a separate desktop profile can verify actual writes and reloads.
+
+Verified: final build, all 76 tests, and the four workflows in the Windows Tauri app using a separate app identifier and SQLite profile. One bulk save created three tasks, including the third task visible in Calendar's weekly agenda. The desktop file picker imported a Markdown note. Money returned focus to Duplicate on Escape and saved an edited copy separately. A full desktop process restart confirmed that the tasks, transactions, and note persisted. The preview at 900 × 600 showed no clipped controls in the four workspaces. Standalone test runs avoid the concurrent-build Settings timeout.
+
+No features were reverted and no decisions are pending. The Vite server remains running at http://localhost:1420/. The installer and Rust unit suite were outside this loop's verification.
