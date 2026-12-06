@@ -37,3 +37,15 @@ Money history offers edits and deletion. Re-entering a similar purchase means ty
 Picked duplication because it speeds up irregular purchases and lets the user review the amount and date before saving.
 
 Verified: build, all 75 tests, and Vite with an in-memory Money ledger. Confirmed Copy creates a row only on save and leaves the original and the separate entry draft intact. Baseline Settings test timed out under concurrent load and passed on a standalone rerun. Next: speed up capturing a whole task list.
+
+## 4. Paste a task list
+
+Tasks currently accepts one title per submission, so a checklist needs multiple entries. [TickTick documents batch clipboard capture](https://help.ticktick.com/articles/7055782422935240704), and [Todoist's changelog](https://www.todoist.com/help/todoist/product-updates/2026-changelog-HD3jJAtLd) describes letting users review multiple tasks before saving.
+
+- Users can now paste a list and create one task per line in a single save.
+- Users can now apply a shared due date to multiple existing tasks.
+- Users can now turn a note selection into a new task.
+
+Picked batch capture because it removes repeated entry and can save the entire batch atomically.
+
+Verified: build, all 76 tests, and Vite with two pasted tasks. The test verifies all rows use one insert and that a failed save leaves the text available for retry. Smart parsing is opt-in. Next: check the four new workflows at the app's minimum window width and under keyboard use.

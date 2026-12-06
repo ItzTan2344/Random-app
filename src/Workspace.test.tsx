@@ -214,6 +214,32 @@ test("Calendar week includes every task across month boundaries and can open a d
   }
 });
 
+test("pasted tasks save atomically, and a failed save preserves the batch", async () => {
+  vi.setSystemTime(new Date(2026, 0, 5));
+  try {
+    render(<Tasks />);
+    fireEvent.click(screen.getByText("Add multiple tasks"));
+    const input = screen.getByLabelText("Task lines") as HTMLTextAreaElement;
+    const batch = "- Review #study tomorrow\n\n* Read weekly\n• Call Kim";
+    fireEvent.change(input, { target: { value: batch } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Parse lists, dates, and repeats" }));
+    const insert = vi.fn().mockRejectedValueOnce(Error("temporary failure")).mockResolvedValue({});
+    sql.execute.mockImplementation((query: string, params: unknown[]) =>
+      query.startsWith("INSERT INTO tasks") ? insert(query, params) : Promise.resolve({}));
+    fireEvent.click(screen.getByRole("button", { name: "Add tasks" }));
+    expect(await screen.findByText("Could not save: Error: temporary failure")).toBeTruthy();
+    expect(input.value).toBe(batch);
+    fireEvent.click(screen.getByRole("button", { name: "Add tasks" }));
+    expect(await screen.findByText("Added 3 tasks.")).toBeTruthy();
+    expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert).toHaveBeenLastCalledWith(expect.stringContaining("VALUES ($1, $2, $3, $4), ($5, $6, $7, $8), ($9, $10, $11, $12)"),
+      ["Review", "study", "2026-01-06", "", "Read", "", "2026-01-05", "weekly", "Call Kim", "", null, ""]);
+    expect(input.value).toBe("");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("Calendar opened during a Tasks save sees the new task", async () => {
   const insertion = deferred<object>();
   let rows: Task[] = [];

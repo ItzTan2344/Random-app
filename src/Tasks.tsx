@@ -35,6 +35,9 @@ export function Tasks({
   const [due, setDue] = useState("");
   const [repeat, setRepeat] = useState<Task["repeat"]>("");
   const [plainText, setPlainText] = useState(false);
+  const [batch, setBatch] = useState("");
+  const [parseBatch, setParseBatch] = useState(false);
+  const [batchStatus, setBatchStatus] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Task | null>(null); // draft of the row being edited
   const [saving, setSaving] = useState(false);
@@ -124,6 +127,39 @@ export function Tasks({
       setDue((cur) => (cur === submittedDue ? "" : cur));
       setRepeat((cur) => (cur === submittedRepeat ? "" : cur));
       setPlainText(false);
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function addBatch(e: FormEvent) {
+    e.preventDefault();
+    if (submitting.current) return;
+    const lines = batch.split(/\r?\n/).map(line => line.trimStart().replace(/^[-*•]\s+/, "").trim()).filter(Boolean);
+    if (lines.length === 0 || lines.length > 100) {
+      setError("Enter between 1 and 100 task lines.");
+      return;
+    }
+    const date = today();
+    const params = lines.flatMap(line => {
+      const parsed = parseBatch ? parseTaskInput(line, date) : null;
+      return [parsed?.hasParsedTokens ? parsed.title : line, parsed?.kind ?? "",
+        parsed?.due ?? (parsed?.repeat ? date : null), parsed?.repeat ?? ""];
+    });
+    const values = lines.map((_, i) => {
+      const start = i * 4 + 1;
+      return `($${start}, $${start + 1}, $${start + 2}, $${start + 3})`;
+    }).join(", ");
+    submitting.current = true;
+    setSaving(true);
+    setBatchStatus("");
+    try {
+      const saved = await run(`INSERT INTO tasks (title, kind, due, repeat) VALUES ${values}`, params);
+      if (!saved) return;
+      setBatch("");
+      setFilter(ALL);
+      setBatchStatus(`Added ${lines.length} ${lines.length === 1 ? "task" : "tasks"}.`);
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -343,6 +379,30 @@ export function Tasks({
               Tip: type <code>#list</code>, <code>tomorrow</code>, <code>fri</code>, <code>in 3d</code>, or <code>weekly</code> to auto-fill.
             </p>
           )}
+          <details className="mt-3 border-t border-stone-200 pt-2 dark:border-white/15">
+            <summary className="w-fit cursor-pointer text-sm">Add multiple tasks</summary>
+            <form onSubmit={addBatch} className="mt-2 space-y-2">
+              <textarea
+                value={batch}
+                onChange={e => setBatch(e.target.value)}
+                aria-label="Task lines"
+                aria-describedby="task-lines-hint"
+                placeholder="Buy groceries&#10;Review lecture notes"
+                rows={4}
+                disabled={saving}
+                className={`${field} h-auto! w-full resize-y py-2!`}
+              />
+              <p id="task-lines-hint" className="muted text-xs">One task per line, up to 100.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" className={check} checked={parseBatch} disabled={saving} onChange={e => setParseBatch(e.target.checked)} />
+                  Parse lists, dates, and repeats
+                </label>
+                <button className={primary} disabled={saving || !batch.trim()}>Add tasks</button>
+              </div>
+              {batchStatus && <p role="status" className="muted text-sm">{batchStatus}</p>}
+            </form>
+          </details>
         </div>
         <div className="task-toolbar">
           {filters.length === 1 ? (
