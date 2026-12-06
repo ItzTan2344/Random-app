@@ -180,3 +180,17 @@ Picked triage because it removes a repeated multi-click chore and covers both th
 Shipped: a red "N overdue · Move all to today" strip above the open list (respects the current list filter), a per-row "Do today" button on overdue rows, and an Undo that restores original dates. Undo skips any task whose date changed after the move. It is one `UPDATE` per action, with no schema change.
 
 Verified: build, 71 Vitest + 10 Node tests (new test covers bulk move, Undo skipping an edited row, and single-row move), and Vite with four fake tasks. Two moved, Undo restored both dates. The first label "Today" looked identical to the due-date label, so it was renamed "Do today". Next: Money recurring bills or Calendar rescheduling.
+
+## 3. Drag tasks between Calendar days
+
+Calendar could only push a task forward one day at a time with the → button. Asana users ask for [click-drag to change a date without opening the task](https://forum.asana.com/t/click-drag-to-change-date-in-calendar-view-without-opening-task/1156421). [Todoist's keyboard move guide](https://www.todoist.com/help/todoist/features/move-tasks-with-the-keyboard-in-todoist-rEqeMsjMH) shows the same move needs a non-pointer path too.
+
+- Users can now drag a task onto any day in the month grid or week list to reschedule it.
+- Users can now see a Today/Upcoming smart filter in Tasks.
+- Users can now schedule repeating bills in Money.
+
+Picked drag-to-reschedule as the most natural planning gesture in a calendar.
+
+Shipped: native HTML drag-and-drop in `src/Calendar.tsx`. Tasks in month cells, the week list and the day agenda (which includes the "+N more" ones) are drag sources. Every month cell and week row is a drop target with a dashed accent highlight. A drop runs the same `UPDATE … repeat_day = NULL` the → button already used and selects the destination day. The → button stays as the keyboard path. No new dependency.
+
+Verified: build, 72 Vitest + 10 Node tests (new drag/drop test checks the highlight and the update), and a real pointer drag in the Vite preview moved "Plan trip" Dec 20 → Dec 23. The first version put a `title` on draggable rows, which replaced the agenda item's accessible name, so it was removed. Not checked: drag inside the WebView2 desktop window (same Chromium engine).

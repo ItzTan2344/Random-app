@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { isValidIsoDate, localDate, readWorkspaceData, toggleTask, writeWorkspaceData, type Task } from "./db";
 import { card, check, field, ghost, useToday } from "./ui";
 import { SegmentedControl } from "./components/interior/segmented-control";
@@ -32,6 +32,7 @@ export function Calendar() {
   const [kind, setKind] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [dropDay, setDropDay] = useState<string | null>(null); // day under a dragged task
   const submitting = useRef(false);
   const loadVersion = useRef(0);
 
@@ -126,6 +127,36 @@ export function Calendar() {
   };
   const dayTasks = byDay.get(selected) ?? [];
 
+  const DRAG_TYPE = "application/x-task-id";
+  const dragSource = (t: Task) => ({
+    draggable: true,
+    onDragStart: (e: DragEvent) => {
+      e.stopPropagation();
+      e.dataTransfer.setData(DRAG_TYPE, String(t.id));
+      e.dataTransfer.effectAllowed = "move";
+    },
+    onDragEnd: () => setDropDay(null),
+  });
+  const dropTarget = (key: string) => ({
+    "data-drop": dropDay === key || undefined,
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dropDay !== key) setDropDay(key);
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropDay(d => (d === key ? null : d));
+    },
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      setDropDay(null);
+      const t = tasks?.find(x => x.id === Number(e.dataTransfer.getData(DRAG_TYPE)));
+      if (!t || t.due === key || !isValidIsoDate(key)) return;
+      void run("UPDATE tasks SET due = $1, repeat_day = NULL WHERE id = $2", [key, t.id]).then(ok => ok && setSelected(key));
+    },
+  });
+
   return (
     <section className="grid gap-5 min-[1150px]:grid-cols-[minmax(0,1fr)_17rem]">
       <div className={`${card} calendar-panel min-w-0`}>
@@ -172,7 +203,7 @@ export function Calendar() {
               const key = iso(d);
               const items = byDay.get(key) ?? [];
               return (
-                <li key={key} className="grid gap-1 py-2 sm:grid-cols-[9rem_minmax(0,1fr)]">
+                <li key={key} {...dropTarget(key)} className="calendar-drop grid gap-1 py-2 sm:grid-cols-[9rem_minmax(0,1fr)]">
                   <button
                     className={`${ghost} justify-self-start aria-pressed:font-bold aria-pressed:underline`}
                     aria-pressed={key === selected}
@@ -185,7 +216,7 @@ export function Calendar() {
                     {d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
                   </button>
                   <ul className="space-y-1 break-words text-sm">
-                    {items.map((t) => <li key={t.id} className={t.done ? "muted line-through" : ""}>{t.title}</li>)}
+                    {items.map((t) => <li key={t.id} {...dragSource(t)} className={`cursor-grab ${t.done ? "muted line-through" : ""}`}>{t.title}</li>)}
                     {tasks && !items.length && <li className="muted">No tasks</li>}
                   </ul>
                 </li>
@@ -205,6 +236,7 @@ export function Calendar() {
             return (
               <button
                 key={key}
+                {...dropTarget(key)}
                 disabled={!isValidIsoDate(key)}
                 onClick={() => {
                   setSelected(key);
@@ -228,7 +260,8 @@ export function Calendar() {
                 {items.slice(0, 2).map((t) => (
                   <span
                     key={t.id}
-                    className={`w-full truncate ${t.done ? "text-stone-400 line-through" : !t.done && key < now ? "text-red-600" : ""}`}
+                    {...dragSource(t)}
+                    className={`w-full cursor-grab truncate ${t.done ? "text-stone-400 line-through" : !t.done && key < now ? "text-red-600" : ""}`}
                   >
                     {t.title}
                   </span>
@@ -289,7 +322,7 @@ export function Calendar() {
         )}
         <ul className="space-y-1">
           {dayTasks.map((t) => (
-            <li key={t.id} className="flex items-center gap-1">
+            <li key={t.id} {...dragSource(t)} className="flex cursor-grab items-center gap-1">
               <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
                 <input
                   type="checkbox"

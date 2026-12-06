@@ -662,3 +662,24 @@ test("overdue tasks move to today in one step, and Undo skips tasks edited since
   await screen.findByText("Moved 1 task to today.");
   expect(rows[0].due).toBe(now);
 });
+
+test("Calendar reschedules a task dragged onto another day", async () => {
+  const d = new Date();
+  const key = (day: number) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const rows: Task[] = [{ id: 7, title: "Dentist", kind: "", due: key(10), done: 0, created_at: "", repeat: "" }];
+  sql.select.mockImplementation(async (query: string) => (query.includes("FROM tasks") ? rows : []));
+  render(<Calendar />);
+  const task = await screen.findByText("Dentist");
+  const store = new Map<string, string>();
+  const dataTransfer = {
+    setData: (t: string, v: string) => store.set(t, v), getData: (t: string) => store.get(t) ?? "",
+    get types() { return [...store.keys()]; }, effectAllowed: "", dropEffect: "",
+  };
+  const target = screen.getByRole("button", { name: new Date(d.getFullYear(), d.getMonth(), 12).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) });
+  fireEvent.dragStart(task, { dataTransfer });
+  fireEvent.dragOver(target, { dataTransfer });
+  expect(target.hasAttribute("data-drop")).toBe(true);
+  fireEvent.drop(target, { dataTransfer });
+  await waitFor(() => expect(sql.execute).toHaveBeenCalledWith(expect.stringContaining("UPDATE tasks SET due"), [key(12), 7]));
+  expect(target.hasAttribute("data-drop")).toBe(false);
+});
