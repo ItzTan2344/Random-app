@@ -197,7 +197,7 @@ Verified: build, 72 Vitest + 10 Node tests (new drag/drop test checks the highli
 
 ## 4. Recurring Money entries
 
-Rent, salary and subscriptions had to be retyped (or duplicated) every month. Recurring transactions were logged as a candidate last run. YNAB's [scheduled transactions](https://support.ynab.com/en_us/scheduled-transactions-a-guide-BygQnGJbs) and Actual Budget's [schedules](https://actualbudget.org/docs/schedules/) both make users confirm a scheduled entry before it counts, so nothing posts on its own.
+Rent, salary and subscriptions had to be retyped (or duplicated) every month. Recurring transactions were logged as a candidate last run. YNAB's [scheduled transactions](https://support.ynab.com/en_us/scheduled-transactions-a-guide-BygrAIFA9) show upcoming repeats in their own section of the register. Actual Budget's [schedules](https://actualbudget.org/docs/schedules) can post automatically or wait for manual approval. This app uses manual approval, so nothing enters the ledger by itself.
 
 - Users can now mark any transaction "Repeat monthly" and post it into later months with one click.
 - Users can now set budgets per category.
