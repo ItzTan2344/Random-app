@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { readWorkspaceData, today, toggleTask, writeWorkspaceData, type Task } from "./db";
+import { setFocusDay } from "./focusHistory";
 import { addTaskFocusMinutes, notifyTasksChanged, readFocusTarget, setFocusTarget, subscribeFocus, type FocusTarget } from "./focusTarget";
 import { readWorkspacePreferences, subscribeWorkspacePreferences } from "./workspacePreferences";
 import { ghost, useToday } from "./ui";
@@ -40,6 +41,7 @@ function recordFocusSession(minutes: number, now = today()): DailyLog {
   } catch {
     // ignore storage errors
   }
+  setFocusDay(now, next.minutes);
   return next;
 }
 

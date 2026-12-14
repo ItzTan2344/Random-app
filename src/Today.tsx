@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { dueLabel, getKv, localDate, readWorkspaceData, toggleTask, writeWorkspaceData, type Task } from "./db";
 import { readFocusTarget, startFocusOn, subscribeFocus } from "./focusTarget";
 import { readDailyLog } from "./FocusTimer";
+import { focusStreak, lastWeek, readFocusHistory } from "./focusHistory";
 import { dueCards, extractCards, parseReviewState } from "./flashcards";
 import { loadRecurring, pendingFor } from "./recurring";
 import { card, check, chip, ghost, remember, useToday } from "./ui";
@@ -78,6 +79,12 @@ export function Today({ onGo }: { onGo: Go }) {
     }
   }
 
+  const history = readFocusHistory();
+  // Sessions logged before the history existed still count for today.
+  if (focusLog.minutes > (history[now] ?? 0)) history[now] = focusLog.minutes;
+  const streak = focusStreak(history, now);
+  const week = lastWeek(history, now);
+  const weekMax = Math.max(...week.map((w) => w.minutes), 1);
   const dueNow = tasks?.filter((t) => t.due! <= now) ?? [];
   const later = tasks?.filter((t) => t.due === tomorrow) ?? [];
   const overdue = dueNow.filter((t) => t.due! < now).length;
@@ -137,6 +144,29 @@ export function Today({ onGo }: { onGo: Go }) {
           <p className="eyebrow">FOCUS</p>
           <strong>{focusLog.minutes}m</strong>
           <span>{focusLog.count ? `${plural(focusLog.count, "session")} today` : "No sessions yet today"}</span>
+          <div
+            className="today-week"
+            role="img"
+            aria-label={`Focus minutes, last 7 days: ${week.map((w) => w.minutes).join(", ")}`}
+          >
+            {week.map((w) => (
+              <span
+                key={w.day}
+                title={`${dueLabel(w.day, now)}: ${w.minutes}m`}
+                className={w.day === now ? "is-today" : undefined}
+                style={{ height: `${Math.max(8, (w.minutes / weekMax) * 100)}%`, opacity: w.minutes ? 1 : 0.35 }}
+              />
+            ))}
+          </div>
+          <span>
+            {streak === 0
+              ? "Focus today to start a streak"
+              : !history[now]
+                ? `${streak}-day streak · focus today to keep it`
+                : streak === 1
+                  ? "Day one of a streak"
+                  : `${streak}-day streak`}
+          </span>
         </div>
         <div className={`${card} today-tile`}>
           <p className="eyebrow">FLASHCARDS</p>

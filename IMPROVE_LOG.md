@@ -255,3 +255,13 @@ Shipped: `src/Today.tsx` (reads existing data only: tasks, `nerd_room_notes_v1` 
 Verified: real SQLite run. Tiles showed 365 spent (45 + 300 + 20), 3 cards due and 1 repeating entry. Checking "Call mom" set `done = 1` and the summary went from 4 to 3. Focus from Today retargeted the sidebar timer. Review now opened Nerd room on "3 cards to review", and Alt 0 / Alt 1 switched views. At 900 × 600 the tiles first stacked as three full-width cards; they now sit three across. New Vitest test covers the summary, tiles, both links and check-off; the App test that pinned the first-launch fallback to Tasks now expects Today (an intended change). 78/78, 3 runs.
 
 Tradeoffs: Today repeats a slice of Tasks (no edit/delete there, on purpose). Money shows a bare number like the rest of Money (no currency chosen yet). Next: deepen the loop with an end-of-day close-out, or polish.
+
+## 3. Focus streak and week chart
+
+Before: the timer forgot everything at midnight, so there was no sense of progress over days. After: Today's Focus tile shows a 7-day bar chart (today in accent colour, per-day minutes on hover, a text summary for screen readers) and a streak line: "4-day streak", "Day one of a streak", or "3-day streak · focus today to keep it" when today hasn't started yet. Habit trackers lean on this kind of "don't break the chain" nudge. It needs no input beyond using the timer.
+
+Shipped: `src/focusHistory.ts` (per-day totals in localStorage, kept 90 days, bad entries ignored) with a unit test. `FocusTimer` writes the day's total from the existing daily log after each focus session, so sessions logged before this history existed still count. No schema change.
+
+Verified: unit tests for a streak across a month end, "today not started yet", a broken streak, pruning and bad data. Real browser run with four seeded past days showed the right bars and a 4-day streak. Two fast-forwarded sessions moved today's bar and the stored total to 50 → 75, matching the timer's own log. The first version *added* minutes to the history, so on upgrade day it stored 25 while the log said 50; it now stores the log's daily total. 80/80 tests, build passes.
+
+Tradeoffs: history is in localStorage like the rest of the focus data (not in the SQLite backup). Skipped: break days or weekly goals. Next: final verification.
