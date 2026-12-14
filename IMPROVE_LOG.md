@@ -245,3 +245,13 @@ Shipped: `src/focusTarget.ts` (target + per-task minutes in localStorage, same p
 Verified: real SQLite run. Clicked Focus on "Fix login bug", fast-forwarded the clock 26 min: the break started, "25m focused" appeared and Mark done set `done = 1` in SQLite and refreshed the list (8 → 7 open). New Vitest tests cover focus → switch task (clock keeps running) → finish → Mark done, and a stale target clearing. Also fixed the flaky baseline test by waiting up to 5 s for the lazy chunk (no assertion changed): 6/6 clean runs.
 
 Tradeoffs: at 900 × 600 the long task title truncates (full title on hover) and the sidebar now scrolls slightly when a task is in focus. Per-task minutes live in localStorage, so they are not in the SQLite backup. Next: a Today page to make Focus the obvious first move each day.
+
+## 2. Today page
+
+Before: the app opened on the Tasks list. Seeing the day meant visiting four workspaces: Tasks for what's due, Nerd room for flashcards, Money for bills, the sidebar for focus time. After: a **Today** page (top of the sidebar, Alt 0, the new default for first launch) greets you and lists overdue and today's tasks with checkboxes and **Focus**. It names tomorrow's tasks and shows three tiles: focus minutes today, flashcards due (**Review now** opens Nerd room straight on Review) and money spent this month (**N repeating entries to post** opens Money).
+
+Shipped: `src/Today.tsx` (reads existing data only: tasks, `nerd_room_notes_v1` + `nerd_review_v1` through `flashcards.ts`, `money_recurring_v1` through `recurring.ts`, one `SUM` over transactions, the existing daily focus log). Each tile loads on its own, so one failing source blanks one tile, not the page. Existing Alt 1–5 shortcuts keep their numbers, and users with a remembered section still open where they left off. AGENTS.md layout line updated.
+
+Verified: real SQLite run. Tiles showed 365 spent (45 + 300 + 20), 3 cards due and 1 repeating entry. Checking "Call mom" set `done = 1` and the summary went from 4 to 3. Focus from Today retargeted the sidebar timer. Review now opened Nerd room on "3 cards to review", and Alt 0 / Alt 1 switched views. At 900 × 600 the tiles first stacked as three full-width cards; they now sit three across. New Vitest test covers the summary, tiles, both links and check-off; the App test that pinned the first-launch fallback to Tasks now expects Today (an intended change). 78/78, 3 runs.
+
+Tradeoffs: Today repeats a slice of Tasks (no edit/delete there, on purpose). Money shows a bare number like the rest of Money (no currency chosen yet). Next: deepen the loop with an end-of-day close-out, or polish.

@@ -65,7 +65,7 @@ test("inherited localStorage section key does not crash and malformed notes do n
     return [];
   });
   render(<App />);
-  expect(screen.getByRole("heading", { name: "Tasks" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy();
   fireEvent.keyDown(window, { key: "k", ctrlKey: true });
   expect(await screen.findByRole("option", { name: /Open Task/ })).toBeTruthy();
 });

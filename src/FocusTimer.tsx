@@ -9,7 +9,7 @@ type DailyLog = { date: string; count: number; minutes: number };
 
 const LOG_KEY = "prototype.focusSessions.v1";
 
-function readDailyLog(now = today()): DailyLog {
+export function readDailyLog(now = today()): DailyLog {
   try {
     const parsed = JSON.parse(localStorage.getItem(LOG_KEY) ?? "null");
     if (
@@ -150,7 +150,7 @@ export function FocusTimer() {
         if (on) {
           addTaskFocusMinutes(on.id, minutes);
           setAsk(on);
-        }
+        } else notifyTasksChanged(); // Today's focus tile refreshes on this
       }
       if (readWorkspacePreferences().timerSound) chime();
       const nextMs = durations[next] * 60_000;

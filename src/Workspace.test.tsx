@@ -6,6 +6,7 @@ import { FocusTimer } from "./FocusTimer";
 import { Money } from "./Money";
 import { NerdRoom } from "./NerdRoom";
 import { Tasks } from "./Tasks";
+import { Today } from "./Today";
 import { Whiteboard } from "./Whiteboard";
 import { today, type Task, type Txn } from "./db";
 import { saveWorkspacePreferences, workspaceDefaults } from "./workspacePreferences";
@@ -633,6 +634,46 @@ test("Focus on a task runs the timer on it, logs its minutes and can mark it don
   await waitFor(() => expect(screen.queryByRole("button", { name: "Stop focusing on Fix login bug" })).toBeNull());
   expect(sql.execute).toHaveBeenCalledWith("UPDATE tasks SET done = $1 WHERE id = $2", [1, 7]);
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Fix login bug" })).toHaveProperty("checked", true));
+});
+
+test("Today lists due and carried-over tasks and links to what waits elsewhere", async () => {
+  const now = today();
+  const [y, m, d] = now.split("-").map(Number);
+  const iso = (offset: number) => { const x = new Date(y, m - 1, d + offset); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+  let rows: Task[] = [
+    { id: 1, title: "Late report", kind: "study", due: iso(-2), done: 0, created_at: "", repeat: "" },
+    { id: 2, title: "Call mom", kind: "", due: now, done: 0, created_at: "", repeat: "" },
+    { id: 3, title: "Gym", kind: "", due: iso(1), done: 0, created_at: "", repeat: "" },
+  ];
+  const kv: Record<string, string> = {
+    nerd_room_notes_v1: JSON.stringify([{ id: "n", title: "OS", body: "Process :: running program\nThread :: unit of work" }]),
+    money_recurring_v1: JSON.stringify([{ id: "r", kind: "expense", amount: 300, category: "Rent", note: "", day: 1, start: now.slice(0, 7), posted: [] }]),
+  };
+  sql.select.mockImplementation(async (query: string, params: string[]) => {
+    if (query.includes("FROM kv")) return kv[params[0]] ? [{ value: kv[params[0]] }] : [];
+    if (query.includes("SUM(amount)")) return [{ total: 365 }];
+    if (!query.includes("FROM tasks")) return [];
+    return rows.filter((r) => !r.done && r.due! <= params[0]);
+  });
+  sql.execute.mockImplementation(async (query: string, params: unknown[]) => {
+    if (query.startsWith("UPDATE tasks SET done")) rows = rows.map((r) => (r.id === params[1] ? { ...r, done: params[0] as 0 | 1 } : r));
+    return {};
+  });
+  const onGo = vi.fn();
+  render(<Today onGo={onGo} />);
+  expect(await screen.findByText("2 tasks for today, 1 carried over.")).toBeTruthy();
+  expect(screen.getByText("Tomorrow: Gym.", { exact: false })).toBeTruthy();
+  expect(await screen.findByText("365")).toBeTruthy();
+  expect(screen.getByText("2")).toBeTruthy(); // flashcards never reviewed are due
+  fireEvent.click(screen.getByRole("button", { name: "1 repeating entry to post" }));
+  expect(onGo).toHaveBeenLastCalledWith("money");
+  fireEvent.click(screen.getByRole("button", { name: "Review now" }));
+  expect(localStorage.getItem("nerd_view")).toBe("review");
+  expect(onGo).toHaveBeenLastCalledWith("whiteboard");
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Call mom" }));
+  expect(await screen.findByText("1 task for today, 1 carried over.")).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "Call mom" })).toBeNull();
 });
 
 test("Deleting the task in focus clears it from the timer", async () => {

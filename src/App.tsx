@@ -12,9 +12,10 @@ import { setAppearance, useAppearance } from "./appearance";
 
 // Separate chunks keep the study SDK out of the other workspaces.
 // Warm them (and Mermaid) once the app is idle, so first visits don't wait on a chunk load.
-const warm = () => { for (const load of [() => import("./Settings"), () => import("./Tasks"), () => import("./Calendar"), () => import("./Money"), () => import("./NerdRoom"), () => import("mermaid")]) void load().catch(() => {}); };
+const warm = () => { for (const load of [() => import("./Today"), () => import("./Settings"), () => import("./Tasks"), () => import("./Calendar"), () => import("./Money"), () => import("./NerdRoom"), () => import("mermaid")]) void load().catch(() => {}); };
 if (typeof window !== "undefined") ("requestIdleCallback" in window ? requestIdleCallback(warm, { timeout: 3000 }) : setTimeout(warm, 1500));
 const VIEWS = {
+  today: lazy(() => import("./Today").then((m) => ({ default: m.Today }))),
   settings: lazy(() =>
     import("./Settings").then((m) => ({ default: m.Settings })),
   ),
@@ -28,14 +29,16 @@ const VIEWS = {
   ),
 };
 type Section = keyof typeof VIEWS;
-const SECTIONS: { value: Section; label: string }[] = [
-  { value: "tasks", label: "Tasks" },
-  { value: "calendar", label: "Calendar" },
-  { value: "money", label: "Money" },
-  { value: "whiteboard", label: "Nerd room" },
-  { value: "settings", label: "Settings" },
+// Today came later, so it takes Alt 0 and the older shortcuts keep their numbers.
+const SECTIONS: { value: Section; label: string; key: string }[] = [
+  { value: "today", label: "Today", key: "0" },
+  { value: "tasks", label: "Tasks", key: "1" },
+  { value: "calendar", label: "Calendar", key: "2" },
+  { value: "money", label: "Money", key: "3" },
+  { value: "whiteboard", label: "Nerd room", key: "4" },
+  { value: "settings", label: "Settings", key: "5" },
 ];
-const COMMANDS: CommandItem[] = SECTIONS.map((s, i) => ({
+const COMMANDS: CommandItem[] = SECTIONS.map((s) => ({
   id: s.value,
   label: `Go to ${s.label}`,
   keywords:
@@ -45,8 +48,10 @@ const COMMANDS: CommandItem[] = SECTIONS.map((s, i) => ({
         ? "spending budget expense"
         : s.value === "settings"
           ? "customization appearance theme accent color"
-          : undefined,
-  shortcut: ["Alt", String(i + 1)],
+          : s.value === "today"
+            ? "home dashboard due agenda"
+            : undefined,
+  shortcut: ["Alt", s.key],
 }));
 const ACTIONS: CommandItem[] = [
   { id: "action:new-task", label: "New task", keywords: "add todo capture" },
@@ -94,7 +99,7 @@ class WorkspaceErrorBoundary extends Component<
 export default function App() {
   const [section, setSection] = useState<Section>(() => {
     const saved = recall("section");
-    return Object.prototype.hasOwnProperty.call(VIEWS, saved) ? (saved as Section) : "tasks";
+    return Object.prototype.hasOwnProperty.call(VIEWS, saved) ? (saved as Section) : "today";
   });
   useEffect(() => remember("section", section), [section]);
   const [palette, setPalette] = useState(false);
@@ -178,11 +183,11 @@ export default function App() {
         !e.ctrlKey &&
         !e.metaKey &&
         !e.shiftKey &&
-        e.key >= "1" &&
+        e.key >= "0" &&
         e.key <= "5"
       ) {
         e.preventDefault();
-        setSection(SECTIONS[+e.key - 1].value);
+        setSection(SECTIONS.find((s) => s.key === e.key)!.value);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -204,6 +209,10 @@ export default function App() {
       case "tasks": {
         const TasksView = VIEWS.tasks;
         return <TasksView key={visit} focusTask={taskIntent} onFocusHandled={clearTaskIntent} />;
+      }
+      case "today": {
+        const TodayView = VIEWS.today;
+        return <TodayView key={visit} onGo={setSection} />;
       }
       case "whiteboard": {
         const NerdView = VIEWS.whiteboard;
@@ -234,17 +243,17 @@ export default function App() {
             <kbd>Ctrl K</kbd>
           </button>
           <nav aria-label="Workspaces" className="workspace-nav">
-            {SECTIONS.map((s, i) => (
+            {SECTIONS.map((s) => (
               <button
                 key={s.value}
                 onClick={() => setSection(s.value)}
-                title={`${s.label} (Alt ${i + 1})`}
+                title={`${s.label} (Alt ${s.key})`}
                 aria-current={section === s.value ? "page" : undefined}
                 className={`nav-item ${section === s.value ? "is-active" : ""}`}
               >
                 <Icon name={s.value} />
                 <span>{s.label}</span>
-                <kbd aria-hidden="true">Alt {i + 1}</kbd>
+                <kbd aria-hidden="true">Alt {s.key}</kbd>
               </button>
             ))}
           </nav>

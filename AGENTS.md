@@ -26,7 +26,7 @@ Tasks, calendar, money tracking, and "Nerd room" (notes, sketch board, agent-dri
 - Tests: Vitest + jsdom (`src/**/*.test.tsx`), Node test runner (`tests/`, `mcp/server.test.mjs`), Rust (`cargo test`)
 
 ## Layout
-- `src/` sections (lazy-loaded in `App.tsx`): `Tasks`, `Calendar`, `Money`, `NerdRoom` (notes + `Whiteboard` + `study/`), `Settings`
+- `src/` sections (lazy-loaded in `App.tsx`): `Today` (home: due tasks + what waits elsewhere), `Tasks`, `Calendar`, `Money`, `NerdRoom` (notes + `Whiteboard` + `study/`), `Settings`
 - `src/study/` — study session UI, agent connection panel, sandboxed HTML artifact renderer
 - `src-tauri/src/study/` — session store, local bridge (127.0.0.1, random port/token), HTML artifact protocol
 - `mcp/` — standalone stdio MCP adapter (`prototype-study`), bundled to `mcp/dist/server.mjs` by `npm run build`
