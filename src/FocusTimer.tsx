@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { today } from "./db";
+import { useEffect, useRef, useState } from "react";
+import { readWorkspaceData, today, toggleTask, writeWorkspaceData, type Task } from "./db";
+import { addTaskFocusMinutes, notifyTasksChanged, readFocusTarget, setFocusTarget, subscribeFocus, type FocusTarget } from "./focusTarget";
 import { readWorkspacePreferences, subscribeWorkspacePreferences } from "./workspacePreferences";
 import { ghost, useToday } from "./ui";
 
@@ -79,6 +80,36 @@ export function FocusTimer() {
   const [sessionTotalMs, setSessionTotalMs] = useState(() => readWorkspacePreferences().focusMinutes * 60_000);
   const now = useToday();
   const [daily, setDaily] = useState<DailyLog>(() => readDailyLog(now));
+  const [target, setTarget] = useState(readFocusTarget);
+  const [ask, setAsk] = useState<FocusTarget | null>(null); // "Done with …?" after a session on a task
+  const [askError, setAskError] = useState("");
+  const focusRunning = useRef(false);
+  focusRunning.current = end !== null && mode === "focus";
+
+  useEffect(() => subscribeFocus((e) => {
+    if (e === "target") setTarget(readFocusTarget());
+    if (e !== "start") return;
+    setAsk(null);
+    if (focusRunning.current) return; // already focusing: just switch the task
+    const ms = readWorkspacePreferences().focusMinutes * 60_000;
+    setMode("focus");
+    setSessionTotalMs(ms);
+    setLeftMs(ms);
+    setEnd(Date.now() + ms);
+  }), []);
+
+  async function markDone(t: FocusTarget) {
+    try {
+      const [row] = await readWorkspaceData<Task[]>("SELECT * FROM tasks WHERE id = $1", [t.id]);
+      if (row && !row.done) await writeWorkspaceData(...toggleTask(row));
+      setAsk(null);
+      setAskError("");
+      setFocusTarget(null);
+      notifyTasksChanged();
+    } catch (e) {
+      setAskError(`Could not save: ${e}`);
+    }
+  }
 
   useEffect(() => {
     setDaily(readDailyLog(now));
@@ -113,7 +144,13 @@ export function FocusTimer() {
       window.clearInterval(timer);
       const next: Mode = mode === "focus" ? "break" : "focus";
       if (mode === "focus") {
-        setDaily(recordFocusSession(Math.max(1, Math.round(sessionTotalMs / 60_000))));
+        const minutes = Math.max(1, Math.round(sessionTotalMs / 60_000));
+        setDaily(recordFocusSession(minutes));
+        const on = readFocusTarget();
+        if (on) {
+          addTaskFocusMinutes(on.id, minutes);
+          setAsk(on);
+        }
       }
       if (readWorkspacePreferences().timerSound) chime();
       const nextMs = durations[next] * 60_000;
@@ -134,6 +171,14 @@ export function FocusTimer() {
   return (
     <div className="sidebar-note">
       <span>{mode === "focus" ? "FOCUS TIMER" : "TAKE A BREAK"}</span>
+      {target && (
+        <p className="focus-target">
+          <span title={target.title}>{target.title}</span>
+          <button className={ghost} aria-label={`Stop focusing on ${target.title}`} onClick={() => { setFocusTarget(null); setAsk(null); }}>
+            ×
+          </button>
+        </p>
+      )}
       <time role="timer" aria-label={`${mode} time left`}>
         {clock}
       </time>
@@ -156,6 +201,16 @@ export function FocusTimer() {
         <p className="mt-1 text-[11px] text-stone-500 tabular-nums">
           {daily.count} {daily.count === 1 ? "session" : "sessions"} · {daily.minutes}m today
         </p>
+      )}
+      {ask && (
+        <div role="status" className="focus-ask">
+          <p>Done with “{ask.title}”?</p>
+          {askError && <p className="text-red-600">{askError}</p>}
+          <div>
+            <button className={ghost} onClick={() => void markDone(ask)}>Mark done</button>
+            <button className={ghost} onClick={() => setAsk(null)}>Not yet</button>
+          </div>
+        </div>
       )}
       <div>
         <button

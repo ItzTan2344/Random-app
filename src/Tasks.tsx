@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { dueLabel, isValidIsoDate, readWorkspaceData, today, toggleTask, writeWorkspaceData, type Task } from "./db";
+import { readFocusTarget, setFocusTarget, startFocusOn, subscribeFocus, taskFocusMinutes } from "./focusTarget";
 import { parseTaskInput } from "./taskParser";
 import { SegmentedControl } from "./components/interior/segmented-control";
 import { HoldToConfirm } from "./components/interior/hold-to-confirm";
@@ -46,6 +47,8 @@ export function Tasks({
   const submittingEdit = useRef(false);
   const focusedRow = useRef<HTMLInputElement>(null);
   const loadVersion = useRef(0);
+  const [focusOn, setFocusOn] = useState(() => readFocusTarget()?.id ?? null);
+  const [focusMinutes, setFocusMinutes] = useState(taskFocusMinutes);
 
   async function reload() {
     const version = ++loadVersion.current;
@@ -55,6 +58,11 @@ export function Tasks({
       );
       if (version !== loadVersion.current) return;
       setTasks(rows);
+      // Keep the timer's task in step with deletes, completions and renames.
+      const target = readFocusTarget();
+      const row = target && rows.find((r) => r.id === target.id && !r.done);
+      if (target && !row) setFocusTarget(null);
+      else if (target && row && row.title !== target.title) setFocusTarget({ id: row.id, title: row.title });
       setEditing((cur) => (cur && rows.some((r) => r.id === cur.id) ? cur : null));
     } catch (e) {
       if (version === loadVersion.current) throw e;
@@ -81,6 +89,13 @@ export function Tasks({
     reload().catch((e) =>
       setError(`Database unavailable (run inside the desktop app): ${e}`),
     );
+    return subscribeFocus((e) => {
+      if (e === "target") setFocusOn(readFocusTarget()?.id ?? null);
+      if (e === "tasks") {
+        setFocusMinutes(taskFocusMinutes());
+        reload().catch(() => {});
+      }
+    });
   }, []);
 
   useLayoutEffect(() => {
@@ -300,11 +315,23 @@ export function Tasks({
             {dueLabel(t.due, now)}
           </span>
         )}
+        {focusMinutes[t.id] > 0 && (
+          <span className="text-[12px] tabular-nums text-stone-500" title="Time spent in focus sessions on this task">
+            {focusMinutes[t.id] >= 60 ? `${Math.floor(focusMinutes[t.id] / 60)}h ${focusMinutes[t.id] % 60}m` : `${focusMinutes[t.id]}m`} focused
+          </span>
+        )}
         {!t.done && t.due && t.due < now && (
           <button className={ghost} onClick={() => void moveToToday([t])} aria-label={`Move ${t.title} to today`}>
             Do today
           </button>
         )}
+        {!t.done && (focusOn === t.id ? (
+          <span className="text-[12px] text-[var(--accent)]">In focus</span>
+        ) : (
+          <button className={ghost} onClick={() => startFocusOn({ id: t.id, title: t.title })} aria-label={`Focus on ${t.title}`}>
+            Focus
+          </button>
+        ))}
         <button
           className={ghost}
           onClick={() => setEditing(t)}

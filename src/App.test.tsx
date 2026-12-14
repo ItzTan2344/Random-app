@@ -96,7 +96,7 @@ test("CommandPalette resets active selection on reopen and ignores Ctrl+K while 
 test("workspace preferences survive reopening and reset to the original defaults", async () => {
   localStorage.setItem("section", "settings");
   const first = render(<App />);
-  fireEvent.click(await screen.findByRole("radio", { name: "Sunday" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Sunday" }, { timeout: 5000 }));
   fireEvent.click(screen.getByRole("checkbox", { name: /Timer sound/ }));
   first.unmount();
   render(<App />);

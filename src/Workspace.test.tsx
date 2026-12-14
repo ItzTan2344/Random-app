@@ -603,6 +603,45 @@ test("FocusTimer reacts to custom durations and logs completed focus sessions fo
   }
 });
 
+test("Focus on a task runs the timer on it, logs its minutes and can mark it done", async () => {
+  let rows: Task[] = [
+    { id: 7, title: "Fix login bug", kind: "", due: null, done: 0, created_at: "", repeat: "" },
+    { id: 8, title: "Gym", kind: "", due: null, done: 0, created_at: "", repeat: "" },
+  ];
+  sql.select.mockImplementation(async (query: string, params: unknown[]) =>
+    !query.includes("FROM tasks") ? [] : query.includes("WHERE id") ? rows.filter((r) => r.id === params[0]) : rows);
+  sql.execute.mockImplementation(async (query: string, params: unknown[]) => {
+    if (query.startsWith("UPDATE tasks SET done")) rows = rows.map((r) => (r.id === params[1] ? { ...r, done: params[0] as 0 | 1 } : r));
+    return {};
+  });
+  render(<><FocusTimer /><Tasks /></>);
+  fireEvent.click(await screen.findByRole("button", { name: "Focus on Fix login bug" }));
+  expect(screen.getByRole("button", { name: "Stop focusing on Fix login bug" })).toBeTruthy();
+  expect(screen.getByText("In focus")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+
+  // Switching task mid-session keeps the clock running.
+  fireEvent.click(screen.getByRole("button", { name: "Focus on Gym" }));
+  fireEvent.click(screen.getByRole("button", { name: "Focus on Fix login bug" }));
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+
+  const realNow = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(realNow + 26 * 60_000);
+  expect(await screen.findByText("Done with “Fix login bug”?")).toBeTruthy();
+  expect(screen.getByText("25m focused")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Stop focusing on Fix login bug" })).toBeNull());
+  expect(sql.execute).toHaveBeenCalledWith("UPDATE tasks SET done = $1 WHERE id = $2", [1, 7]);
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Fix login bug" })).toHaveProperty("checked", true));
+});
+
+test("Deleting the task in focus clears it from the timer", async () => {
+  localStorage.setItem("prototype.focusTarget.v1", JSON.stringify({ id: 9, title: "Gone" }));
+  sql.select.mockResolvedValue([]);
+  render(<><FocusTimer /><Tasks /></>);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Stop focusing on Gone" })).toBeNull());
+});
+
 test("Review turns `front :: back` note lines into cards and saves the schedule", async () => {
   const notes = [{ id: "n1", title: "Bio", body: "Mitochondria :: power plant\nRibosome :: makes proteins" }];
   sql.select.mockImplementation(async (_q: string, params: string[]) =>

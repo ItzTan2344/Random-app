@@ -224,3 +224,24 @@ Checked at 900 × 600: no horizontal overflow in Tasks, Calendar, Money or Nerd 
 Verified: final `npm run build`, 75 Vitest + 10 Node tests (new regression test for the button-focus fix).
 
 **Run summary:** shipped spaced-repetition flashcards, overdue triage with Undo, Calendar drag-to-reschedule, and recurring Money entries. Nothing was reverted and nothing needs a decision. New kv keys `nerd_review_v1` and `money_recurring_v1`. No table/schema changes, no new dependencies. Not verified: the Tauri desktop window (all browser checks used a fake SQL bridge), `cargo test` (Rust untouched), and the installer. Next ideas: per-category budgets, a Today/Upcoming smart filter in Tasks, and cloze (`{{c1::…}}`) flashcards.
+
+# App improvement loop, run 3 (2026-12-14)
+
+Start: `auto-improve` = `main` at `48b60f5`. Baseline: `npm run build` passes; `npm test` 10 Node + 75 Vitest pass, but `App.test.tsx` "workspace preferences survive reopening…" fails about 2 runs in 5 on the untouched baseline (its 1 s wait for the lazy Settings chunk is too short under full-suite load). Browser checks this run use Vite with a fake Tauri bridge backed by a **real SQLite file** (`node:sqlite`, scratchpad only, not committed), so SQL runs for real; the Tauri window itself is still unverified.
+
+Research: Sunsama-style daily planners are praised for a calm "what am I doing now" focus but criticised for planning overhead ([ClickUp's Sunsama review](https://clickup.com/blog/sunsama-review/)). Things 3's Today list is loved for showing only the day ([App Store listing](https://apps.apple.com/us/app/id904237743)). Lesson: link "what I'm working on" to the timer with zero setup.
+
+Pitches:
+- Practical: users can now filter Tasks to Today + overdue.
+- Bold: users can now start the focus timer *on a task*, see it in the timer, log the minutes to it and check it off when the session ends.
+- Almost unreasonable: users can now open a Today page that turns their tasks into focus blocks and closes the day with a shutdown that rolls work forward.
+
+## 1. Focus on a task
+
+Before: the sidebar timer had no idea what you were working on, and finishing a session did nothing to your tasks. After: every open task has **Focus**. One click starts a session (or switches the task mid-session without restarting the clock). The sidebar shows the task, the row shows "In focus" and later "25m focused", and when the session ends the timer asks "Done with …?" with **Mark done** / **Not yet**.
+
+Shipped: `src/focusTarget.ts` (target + per-task minutes in localStorage, same pattern as the existing daily focus log, plus a tiny subscribe/emit), changes in `FocusTimer.tsx` and `Tasks.tsx`. Mark done reuses `toggleTask`, so a repeating task moves to its next date just like the checkbox. Deleting, completing or renaming the focused task in Tasks updates or clears the target. No schema change, no dependency.
+
+Verified: real SQLite run. Clicked Focus on "Fix login bug", fast-forwarded the clock 26 min: the break started, "25m focused" appeared and Mark done set `done = 1` in SQLite and refreshed the list (8 → 7 open). New Vitest tests cover focus → switch task (clock keeps running) → finish → Mark done, and a stale target clearing. Also fixed the flaky baseline test by waiting up to 5 s for the lazy chunk (no assertion changed): 6/6 clean runs.
+
+Tradeoffs: at 900 × 600 the long task title truncates (full title on hover) and the sidebar now scrolls slightly when a task is in focus. Per-task minutes live in localStorage, so they are not in the SQLite backup. Next: a Today page to make Focus the obvious first move each day.
