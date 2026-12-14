@@ -24,6 +24,7 @@ export function Today({ onGo }: { onGo: Go }) {
   const [extras, setExtras] = useState<Extras>({ cards: null, bills: null, spent: null });
   const [focusOn, setFocusOn] = useState(() => readFocusTarget()?.id ?? null);
   const [focusLog, setFocusLog] = useState(() => readDailyLog(now));
+  const [moved, setMoved] = useState<{ id: number; due: string; to: string }[] | null>(null); // last move to tomorrow, for Undo
 
   async function reload() {
     try {
@@ -79,6 +80,32 @@ export function Today({ onGo }: { onGo: Go }) {
     }
   }
 
+  // Same shape as Tasks' "Move all to today": one UPDATE, and Undo skips rows edited since.
+  async function moveToTomorrow(list: Task[]) {
+    const prev = list.map((t) => ({ id: t.id, due: t.due!, to: tomorrow }));
+    const ids = prev.map((_, i) => `$${i + 2}`).join(", ");
+    try {
+      await writeWorkspaceData(`UPDATE tasks SET due = $1 WHERE done = 0 AND id IN (${ids})`, [tomorrow, ...prev.map((t) => t.id)]);
+      setMoved(prev);
+      await reload();
+    } catch (e) {
+      setError(`Could not save: ${e}`);
+    }
+  }
+
+  async function undoMove() {
+    if (!moved) return;
+    const cases = moved.map((_, i) => `WHEN $${i * 2 + 2} THEN $${i * 2 + 3}`).join(" ");
+    const ids = moved.map((_, i) => `$${i * 2 + 2}`).join(", ");
+    try {
+      await writeWorkspaceData(`UPDATE tasks SET due = CASE id ${cases} END WHERE due = $1 AND id IN (${ids})`, [moved[0].to, ...moved.flatMap((t) => [t.id, t.due])]);
+      setMoved(null);
+      await reload();
+    } catch (e) {
+      setError(`Could not save: ${e}`);
+    }
+  }
+
   const history = readFocusHistory();
   // Sessions logged before the history existed still count for today.
   if (focusLog.minutes > (history[now] ?? 0)) history[now] = focusLog.minutes;
@@ -114,6 +141,9 @@ export function Today({ onGo }: { onGo: Go }) {
                 <span title={t.due!} className={`text-[12px] tabular-nums ${t.due! < now ? "text-red-600" : "text-stone-500"}`}>
                   {dueLabel(t.due!, now)}
                 </span>
+                <button className={ghost} onClick={() => void moveToTomorrow([t])} aria-label={`Move ${t.title} to tomorrow`}>
+                  Tomorrow
+                </button>
                 {focusOn === t.id ? (
                   <span className="text-[12px] text-[var(--accent)]">In focus</span>
                 ) : (
@@ -134,8 +164,19 @@ export function Today({ onGo }: { onGo: Go }) {
             <p>Pull something forward from Tasks, or enjoy the space.</p>
           </div>
         )}
+        {moved && (
+          <p role="status" className="today-later flex items-center gap-2">
+            Moved {plural(moved.length, "task")} to tomorrow.
+            <button className={ghost} onClick={() => void undoMove()}>Undo</button>
+          </p>
+        )}
         <p className="today-later">
           {later.length > 0 && <>Tomorrow: {later.map((t) => t.title).join(", ")}. </>}
+          {dueNow.length > 1 && (
+            <button className={ghost} onClick={() => void moveToTomorrow(dueNow)}>
+              Move all {dueNow.length} to tomorrow
+            </button>
+          )}
           <button className={ghost} onClick={() => onGo("tasks")}>All tasks</button>
         </p>
       </div>

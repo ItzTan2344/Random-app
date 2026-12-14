@@ -674,6 +674,19 @@ test("Today lists due and carried-over tasks and links to what waits elsewhere",
   fireEvent.click(screen.getByRole("checkbox", { name: "Call mom" }));
   expect(await screen.findByText("1 task for today, 1 carried over.")).toBeTruthy();
   expect(screen.queryByRole("checkbox", { name: "Call mom" })).toBeNull();
+
+  // Move the late task to tomorrow, then Undo puts its old date back.
+  sql.execute.mockImplementation(async (query: string, params: unknown[]) => {
+    if (query.startsWith("UPDATE tasks SET due = $1")) rows = rows.map((r) => (r.id === params[1] ? { ...r, due: params[0] as string } : r));
+    if (query.startsWith("UPDATE tasks SET due = CASE")) rows = rows.map((r) => (r.id === params[1] && r.due === params[0] ? { ...r, due: params[2] as string } : r));
+    return {};
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Move Late report to tomorrow" }));
+  expect(await screen.findByText("Nothing is due today.")).toBeTruthy();
+  expect(screen.getByText("Tomorrow: Late report, Gym.", { exact: false })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("1 task for today, 1 carried over.")).toBeTruthy();
+  expect(rows.find((r) => r.id === 1)?.due).toBe(iso(-2));
 });
 
 test("Deleting the task in focus clears it from the timer", async () => {

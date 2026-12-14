@@ -265,3 +265,13 @@ Shipped: `src/focusHistory.ts` (per-day totals in localStorage, kept 90 days, ba
 Verified: unit tests for a streak across a month end, "today not started yet", a broken streak, pruning and bad data. Real browser run with four seeded past days showed the right bars and a 4-day streak. Two fast-forwarded sessions moved today's bar and the stored total to 50 → 75, matching the timer's own log. The first version *added* minutes to the history, so on upgrade day it stored 25 while the log said 50; it now stores the log's daily total. 80/80 tests, build passes.
 
 Tradeoffs: history is in localStorage like the rest of the focus data (not in the SQLite backup). Skipped: break days or weekly goals. Next: final verification.
+
+## 4. Move what's left to tomorrow
+
+Before: a task you couldn't get to sat on Today as "carried over" forever, and rescheduling meant opening it in Tasks and editing the date. After: every row on Today has **Tomorrow**, and when more than one task is left a **Move all N to tomorrow** button closes out the day in one click. The result line "Moved N tasks to tomorrow." has **Undo**, which puts back each task's original date. This is the "roll over what's unfinished" step that daily planners like Sunsama build into the end of the day.
+
+Shipped: changes in `src/Today.tsx` only. One `UPDATE tasks SET due = …` for the chosen open tasks; Undo restores each original date, but only for tasks still on tomorrow's date, so a task edited in between isn't overwritten. No schema change.
+
+Verified: real SQLite run. "Move all 3 to tomorrow" set all three dues to 2026-12-15, the page showed "Nothing is due today. A clear day." and Undo restored the exact original dates (Dec 12, Dec 13, Dec 14). The Today Vitest test now covers moving one task, the tomorrow line and Undo. Build passes, 80/80 Vitest + 10/10 Node.
+
+Tradeoffs: Undo lasts until you leave the page (no persistent history). Repeating tasks are moved like any other, which pushes only this occurrence. The 900 × 600 check of the rows was skipped (the preview window wouldn't resize); at 1280 wide, title, chip, date, Tomorrow and Focus fit on one line.
