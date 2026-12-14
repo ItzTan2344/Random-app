@@ -275,3 +275,9 @@ Shipped: changes in `src/Today.tsx` only. One `UPDATE tasks SET due = …` for t
 Verified: real SQLite run. "Move all 3 to tomorrow" set all three dues to 2026-12-15, the page showed "Nothing is due today. A clear day." and Undo restored the exact original dates (Dec 12, Dec 13, Dec 14). The Today Vitest test now covers moving one task, the tomorrow line and Undo. Build passes, 80/80 Vitest + 10/10 Node.
 
 Tradeoffs: Undo lasts until you leave the page (no persistent history). Repeating tasks are moved like any other, which pushes only this occurrence. The 900 × 600 check of the rows was skipped (the preview window wouldn't resize); at 1280 wide, title, chip, date, Tomorrow and Focus fit on one line.
+
+## 5. Final verification
+
+Reviewed the combined diff against `48b60f5` (13 files, about 720 lines added, no dependency or schema change). It turned up one gap: checking off the task in focus *on Today* left the timer showing that task (Tasks already cleared it, Today didn't). The Today test was extended first and failed, then the fix: a finished one-off task now clears the timer. A repeating task stays, since it is still open on its next date. Traced the riskiest flow in the real-SQLite browser run: Focus on "Read chapter 5" from Today, then check it off. SQLite showed `done = 1`, the sidebar target and stored target were gone, and the summary went from 3 to 2. Final: `npm run build` passes, `npm test` 10/10 Node + 80/80 Vitest, two runs.
+
+Not verified: the Tauri desktop window itself (all browser runs used a scratch SQLite bridge), the installer, and `cargo test` (no Rust changed). Focus target, per-task minutes and focus history live in localStorage, outside the SQLite backup.

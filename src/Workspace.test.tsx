@@ -9,6 +9,7 @@ import { Tasks } from "./Tasks";
 import { Today } from "./Today";
 import { Whiteboard } from "./Whiteboard";
 import { today, type Task, type Txn } from "./db";
+import { readFocusTarget } from "./focusTarget";
 import { saveWorkspacePreferences, workspaceDefaults } from "./workspacePreferences";
 
 const sql = vi.hoisted(() => ({ execute: vi.fn(), select: vi.fn() }));
@@ -671,9 +672,12 @@ test("Today lists due and carried-over tasks and links to what waits elsewhere",
   expect(localStorage.getItem("nerd_view")).toBe("review");
   expect(onGo).toHaveBeenLastCalledWith("whiteboard");
 
+  fireEvent.click(screen.getByRole("button", { name: "Focus on Call mom" }));
+  expect(readFocusTarget()?.id).toBe(2);
   fireEvent.click(screen.getByRole("checkbox", { name: "Call mom" }));
   expect(await screen.findByText("1 task for today, 1 carried over.")).toBeTruthy();
   expect(screen.queryByRole("checkbox", { name: "Call mom" })).toBeNull();
+  expect(readFocusTarget()).toBeNull(); // a finished task leaves the timer
 
   // Move the late task to tomorrow, then Undo puts its old date back.
   sql.execute.mockImplementation(async (query: string, params: unknown[]) => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { dueLabel, getKv, localDate, readWorkspaceData, toggleTask, writeWorkspaceData, type Task } from "./db";
-import { readFocusTarget, startFocusOn, subscribeFocus } from "./focusTarget";
+import { readFocusTarget, setFocusTarget, startFocusOn, subscribeFocus } from "./focusTarget";
 import { readDailyLog } from "./FocusTimer";
 import { focusStreak, lastWeek, readFocusHistory } from "./focusHistory";
 import { dueCards, extractCards, parseReviewState } from "./flashcards";
@@ -74,6 +74,7 @@ export function Today({ onGo }: { onGo: Go }) {
   async function toggle(t: Task) {
     try {
       await writeWorkspaceData(...toggleTask(t, now));
+      if (focusOn === t.id && !t.repeat) setFocusTarget(null); // a repeating task stays open on its next date
       await reload();
     } catch (e) {
       setError(`Could not save: ${e}`);
